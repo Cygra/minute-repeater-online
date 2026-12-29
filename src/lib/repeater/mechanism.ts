@@ -287,6 +287,7 @@ export class Movement {
   selected: string | null = null;
   teaching = false;
   transparent = false;
+  dialVisible = false;
 
   get layerSpacing() { return 1 + this.explosion * 3.9; }
   get seconds() { return this.going.position + this.handOffset; }

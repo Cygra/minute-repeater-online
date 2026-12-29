@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Group, Line3, Mesh, Vector3 } from 'three';
+import { Box3, Group, Line3, Mesh, Vector3 } from 'three';
 import { bells, hammerAngle } from '../src/lib/repeater/iwc/hammers';
 import { buildModule, pallets, probe } from '../src/lib/repeater/iwc/model';
 import { unit, xy } from '../src/lib/repeater/iwc/plate';
@@ -219,4 +219,66 @@ test('each of the six arm tips sweeps the physical counter face through its enti
         'arm '+arm+' second '+s);
     }
   }
+});
+
+test('the optional dial clears the module and reuses its meshes when toggled', () => {
+  const m = new Movement(iwcWorks);
+  const model = buildModule(m);
+  const depth = (g: Group) => new Box3().setFromObject(g,true);
+  const front = depth(model.root).max.z;
+  const count = model.parts.length;
+  assert.ok(!model.parts.some(g => g.name === 'dial' || g.name === 'crown'));
+  m.dialVisible = true;
+  model.update();
+  const added = model.parts.slice(count);
+  const [plate,hour,minute,seconds] = added.filter(g => g.name === 'dial');
+  assert.ok(added.some(g => g.name === 'crown'));
+  assert.ok(depth(plate).min.z > front);
+  for (const spacing of [0,1]) {
+    m.explosion = spacing;
+    model.update();
+    assert.ok(depth(seconds).max.z < depth(hour).min.z);
+    assert.ok(depth(hour).max.z < depth(minute).min.z);
+  }
+  for (const visible of [false,true,false,true]) {
+    m.dialVisible = visible;
+    model.update();
+    assert.equal(model.parts.length,count+added.length);
+    assert.ok(added.every(g => g.visible === visible && g.parent === model.root));
+  }
+});
+
+test('the dial follows the live train across the hour while the repeater finishes the previous reading', () => {
+  const m = new Movement(iwcWorks);
+  m.dialVisible = true;
+  m.setTime(12*3600 + 58*60 + 59);
+  const model = buildModule(m);
+  const [,hour,minute,seconds] = model.parts.filter(g => g.name === 'dial');
+  const checkTime = (time: number) => {
+    model.update();
+    near(hour.rotation.z,-TAU*time/43200);
+    near(minute.rotation.z,-TAU*time/3600);
+    near(seconds.rotation.z,-TAU*(time-60)/60);
+  };
+  const initialSeconds = seconds.rotation.z;
+  m.adjust(60);
+  checkTime(13*3600-1);
+  near(seconds.rotation.z,initialSeconds);
+  m.repeater.setSlide(1,m.driver);
+  m.repeater.release(m.driver);
+  const heard: Impact[] = [];
+  const record = (e: Impact) => heard.push(e);
+  m.advance(.5,record);
+  m.paused = true;
+  m.dialVisible = false;
+  model.update();
+  m.advance(2,record);
+  m.dialVisible = true;
+  checkTime(13*3600-.5);
+  m.paused = false;
+  m.advance(.75,record);
+  checkTime(13*3600+.25);
+  assert.ok(m.repeater.busy);
+  m.advance(24,record);
+  assert.equal(heard.map(e => e.tone === 'low' ? 'L' : 'H').join(''),sequence(59));
 });

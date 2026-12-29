@@ -44,7 +44,8 @@ function Switch({ active, onToggle, label }: { active: boolean; onToggle: () => 
   return <button type="button" role="switch" aria-label={label} aria-checked={active} onClick={onToggle} className="toggle"><i/></button>;
 }
 
-function Inspector({ selected, select, inspect, status, iwc }: {
+function Inspector({ selected, select, inspect, status, iwc, dial }: {
+  dial: boolean;
   iwc: boolean;
   selected: Part | null;
   select: (id: Part | null) => void;
@@ -53,6 +54,8 @@ function Inspector({ selected, select, inspect, status, iwc }: {
 }) {
   const parts = iwc ? moduleParts : classicParts;
   const id = readerChannel(selected,iwc);
+  const options = (Object.keys(iwc ? iwcParts : classicParts) as Part[]).filter(key =>
+    !iwc || dial || (key !== 'dial' && key !== 'crown'));
   const ready = status?.phase === 'idle';
   const seated = id && status?.touching[channels.indexOf(id)];
   const tipState = seated ? '已接触' : status?.phase === 'drop' ? '下落中'
@@ -61,7 +64,7 @@ function Inspector({ selected, select, inspect, status, iwc }: {
     <div className="picker">
       <select aria-label="选择零件" value={selected ?? ''} onChange={e => select(e.target.value as Part || null)}>
         <option value="">点选模型或选择零件</option>
-        {(Object.keys(iwc ? iwcParts : classicParts) as Part[]).map(id => <option key={id} value={id}>{parts[id][0]}</option>)}
+        {options.map(id => <option key={id} value={id}>{parts[id][0]}</option>)}
       </select>
       <ChevronDown size={16}/>
     </div>
@@ -97,6 +100,7 @@ export default function Home() {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const [selected, setSelected] = useState<Part | null>(null);
+  const [dial, setDial] = useState(false);
   const [transparent, setTransparent] = useState(false);
   const [teaching, setTeaching] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -199,7 +203,13 @@ export default function Home() {
     setStatus(snapshot(clock));
     setIwc(next);
   }
-  const eye = iwc ? '透视固定夹板' : '透明表壳与指针';
+  function toggleDial() {
+    if (selected === 'dial' || selected === 'crown') select(null);
+    clock.dialVisible = !dial;
+    setDial(!dial);
+  }
+  const dialLabel = dial ? '隐藏表盘' : '显示表盘';
+  const eye = iwc ? (dial ? '透视表盘与固定夹板' : '透视固定夹板') : '透明表壳与指针';
 
   return <main className={iwc ? 'app drawing' : 'app'}>
     <header>
@@ -249,12 +259,16 @@ export default function Home() {
           <button className="icon" title="缩小" aria-label="缩小" onClick={() => viewer.current?.scale(.84)}><Minus/></button>
           <button className="icon" title="放大" aria-label="放大" onClick={() => viewer.current?.scale(1.19)}><Plus/></button>
           <em/>
+          {iwc && <button className="dial-toggle" title={dialLabel} aria-label={dialLabel}
+            aria-pressed={dial} onClick={toggleDial}>
+            <Clock3 size={16}/><span>{dial ? '隐藏' : '显示'}</span>表盘
+          </button>}
           <button className="icon" title={eye} aria-label={eye} aria-pressed={transparent} onClick={() => {
             clock.transparent = !transparent; setTransparent(!transparent);
           }}><Eye/></button>
           <button className="icon" title="重置视角" aria-label="重置视角" onClick={() => viewer.current?.setView('reset')}><Focus/></button>
         </div>
-        <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放{iwc && <><span/><AudioLines size={14}/>向下拨动左侧上弦杆报时</>}</div>
+        <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放{iwc && <><span/><AudioLines size={14}/>{dial ? '左侧下拨报时，右侧表冠调时' : '向下拨动左侧上弦杆报时'}</>}</div>
       </section>
 
       <aside aria-label="机芯控制">
@@ -309,7 +323,7 @@ export default function Home() {
             <Switch label="零件教学" active={teaching} onToggle={() => {
               clock.teaching = !teaching; setTeaching(!teaching); select(null);
             }}/></div>
-          {teaching && <Inspector iwc={iwc} selected={selected} select={select} status={status} inspect={() => {
+          {teaching && <Inspector iwc={iwc} dial={dial} selected={selected} select={select} status={status} inspect={() => {
             if (!readerChannel(selected,iwc)) select('minuteCam');
             start(true);
           }}/>}
@@ -321,7 +335,8 @@ export default function Home() {
         <button className="icon close" aria-label="关闭" onClick={() => guide.current?.close()}><X/></button>
         <h2>操作指南</h2>
         <h3><Rotate3D/>观察机芯</h3>
-        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视{iwc ? '固定夹板' : '表壳和指针'}，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择{iwc ? '计数杆或蜗形轮' : '蜗形轮'}后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，{iwc ? '绿色' : '白色'}圆圈标出接触点。</p>
+        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视{iwc ? '表盘和固定夹板' : '表壳和指针'}，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择{iwc ? '计数杆或蜗形轮' : '蜗形轮'}后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，{iwc ? '绿色' : '白色'}圆圈标出接触点。</p>
+        {iwc && <p>点击「显示表盘」装上银白色表盘，再点「隐藏表盘」查看机芯。六点位小盘显示秒数。上下拖动右侧表冠可调时。</p>}
         <h3><Clock3/>调时与报时</h3>
         <p>{iwc ? '点击数字时间调时。将左侧的上弦杆向下拨到底再松开，' : '上下拖动右侧表冠，或点击数字时间精确设置。将左侧滑杆向下拨到底再松开，'}也可以按「启动报时」。报时期间调时锁定。慢动作会将整套机芯放慢至 1/10。</p>
         <h3><AudioLines/>听懂三问</h3>

@@ -14,7 +14,7 @@ export const circle = (at: XY, r: number) => arc(at,r,0,TAU,48).slice(0,-1);
 
 // Absolute M, L, Q and C commands in the plan. Sample the curves before
 // extrusion so the same tool can also accept calculated gear and cam profiles.
-function trace(d: string) {
+export function trace(d: string) {
   const path = new T.Path();
   const args = d.match(/[MLQC]|-?\d+(?:\.\d+)?/g)!;
   let i = 0;

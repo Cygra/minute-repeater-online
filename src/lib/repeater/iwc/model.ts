@@ -1,6 +1,7 @@
 import type { Movement, Repeater } from '../mechanism';
 import type { Channel, Tone } from '../snails';
 import { clamp, TAU, type XY } from '../train';
+import { buildDial } from './dial';
 import { buildHammers } from './hammers';
 import { arc, circle, strip, unit, workshop, xy, type Layer } from './plate';
 import { buildTrain } from './train';
@@ -213,5 +214,19 @@ export function buildModule(clock: Movement) {
   buildReaders(layer,clock);
   buildRacks(layer,clock);
   buildHammers(layer,clock);
-  return finish(() => clock.layerSpacing);
+  const movement = finish(() => clock.layerSpacing);
+  const { root } = movement;
+  const parts = [...movement.parts];
+  let dial: ReturnType<typeof buildDial> | undefined;
+  function update() {
+    movement.update();
+    if (clock.dialVisible && !dial) {
+      dial = buildDial(clock);
+      root.add(...dial.parts);
+      parts.push(...dial.parts);
+    }
+    dial?.update();
+  }
+  update();
+  return { root, parts, update };
 }

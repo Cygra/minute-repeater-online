@@ -121,7 +121,11 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   function pick(x: number, y: number): Part | null {
     const rect = canvas.getBoundingClientRect();
     ray.setFromCamera(new T.Vector2((x - rect.left) * 2 / width - 1, 1 - (y - rect.top) * 2 / height), camera);
-    return ray.intersectObjects(parts.filter(g => !hiddenByGlass(g)), true)[0]?.object.parent?.name as Part ?? null;
+    // Raycaster also intersects invisible meshes. Let a faded dial pass
+    // clicks through to the train during a lesson.
+    const targets = parts.filter(g => g.visible && !hiddenByGlass(g) &&
+      !(iwc && g.name === 'dial' && (g.children[0] as T.Mesh).material === dim));
+    return ray.intersectObjects(targets, true)[0]?.object.parent?.name as Part ?? null;
   }
   const pointers = new Map<number, T.Vector2>();
   let crownTravel = 0;
@@ -259,6 +263,8 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
         const mat = id === part.name ? focus : hiddenByGlass(part) ? dim :
           !id ? mesh.userData.original : linked?.has(part.name as Part) ? accent : dim;
         mesh.castShadow = mat !== dim;
+        // VSM shadow maps also include receivers in the shadow pass.
+        if (iwc) mesh.receiveShadow = mat !== dim;
         mesh.material = mat;
       }
     }
@@ -295,7 +301,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   const crownLabel = canvas.parentElement!.querySelector<HTMLElement>('.crown-label')!;
   function draw(dt: number) {
     if (!width || !height) return;
-    const key = [clock.selected, clock.transparent, clock.explosion > .1].join('/');
+    const key = [clock.selected, clock.transparent, clock.explosion > .1, clock.dialVisible].join('/');
     // The exposed repeater has no continuously oscillating balance. Between
     // beats, reuse the last frame as soon as the camera has settled.
     if (iwc) {
@@ -305,18 +311,19 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
           root.position.distanceToSquared(pan) < 1e-8 && Math.abs(zoom.target-zoom.current) < .00002) return;
       lastFrame = state;
     }
+    model.update();
     if (appearance !== key) {
       appearance = key;
       highlight(clock.selected as Part | null);
     }
-    model.update();
     const u = 1 - Math.exp(-Math.min(dt, .1) * 15);
     root.quaternion.slerp(target, u);
     root.position.lerp(pan, u);
     zoom.current += (zoom.target - zoom.current) * u;
     if (camera instanceof T.OrthographicCamera) {
       const aspect = width/height;
-      const half = 10.97*Math.max(1,1/aspect)*(1+.16*clock.explosion)/zoom.current;
+      const half = Math.max(10.97,(clock.dialVisible ? 12.35 : 10.97)/aspect) *
+        (1+(clock.dialVisible ? .36 : .16)*clock.explosion)/zoom.current;
       camera.top = half;
       camera.bottom = -half;
       camera.right = half*aspect;

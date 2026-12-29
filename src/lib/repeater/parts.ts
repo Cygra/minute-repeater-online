@@ -45,6 +45,8 @@ export function related(key: Part, iwc = false) {
 }
 
 export const iwcParts = {
+  dial: ['表盘与指针', '显示', '时针与分针绕中央轴转动，六点位的小秒针每分钟转一圈。报时机构锁存读数后，指针仍随走时轮系前进。'],
+  crown: ['调时表冠', '拨针', '上下拖动右侧表冠调整时、分，小秒针继续走时。报时期间表冠锁定。'],
   slide: ['上弦杆', '上弦', '向下拨动左侧上弦杆。销钉抵住时蜗形轮，台阶越深，时刻共用齿条需要转过的角度就越大。'],
   motion: ['全有或全无保险', '上弦', '左下方的长弹簧和锁钩在满行程时释放分齿条。提前松手，拨爪保持脱开，两只音锤都不会响。'],
   spring: ['报时发条与滚子离合', '上弦', '发条轴先带动时刻共用齿条。报刻结束后，滚子接通小齿轮，收回分齿条。即使没有余分也要完成上锁行程。'],
@@ -63,6 +65,7 @@ export const iwcParts = {
 } as const;
 
 const iwcTrains: Part[][] = [
+  ['dial','crown'],
   ['slide','motion','spring','minuteRack'], ['spring','governor'],
   ['cannon','hourIndex','quarterCam','hourCam'], ['cannon','minuteCam','minuteRack'],
   ['hourCam','slide','hourRack','low'], ['quarterCam','quarterRack','hourRack','high','low'],
