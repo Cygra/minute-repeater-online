@@ -84,8 +84,9 @@ export function readContacts(rotations: Positions) {
 // The same teeth are used for the geometry and the pallet crossings.
 // G is one rigid hour/quarter rack on the barrel arbor. X is the independent
 // minute rack on the six-arm wheel's sleeve, driven at half the arbor speed.
-const speed = .20;
-const period = { hour: .75, quarter: 1, minute: .50 };
+// Keep the barrel travel per tooth fixed when adjusting governor speed (rad/s).
+const speed = .24;
+const period = { hour: .15 / speed, quarter: .20 / speed, minute: 2 * minutePitch / speed };
 export const gearing = {
   hour: speed * period.hour / hour.pitch,
   quarter: speed * period.quarter / quarter.pitch,
@@ -119,6 +120,7 @@ export const iwcWorks = {
   // before the roller clutch engages, even at zero quarters (figs. 125–128).
   delays(stops: Positions) {
     const unused = 3 - graduation('quarter', stops.quarter);
-    return { hour: .5, quarter: .5 + unused * period.quarter, minute: clearance / minutePitch * period.minute };
+    const gap = period.quarter / 2;
+    return { hour: gap, quarter: gap + unused * period.quarter, minute: clearance / minutePitch * period.minute };
   },
 };

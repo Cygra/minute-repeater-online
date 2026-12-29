@@ -46,10 +46,22 @@ test('all 720 IWC readings trip the two hammers in order, with a constant quarte
   for (let m=0; m<720; m++) {
     const strikes = run(m);
     assert.equal(strikes.map(e => e.tone === 'low' ? 'L':'H').join(''),sequence(m),String(m));
-    if (m===59) near(strikes.at(-1)!.time,20,1);
+    if (m===59) near(strikes.at(-1)!.time,17,.25);
   }
   const firstMinute = (m: number) => run(m).find(e => e.rack === 'minute')!.time;
   for (let i=1; i<4; i++) near(firstMinute(61+i*15),firstMinute(61),.015);
+});
+
+test('the IWC governor changes the cadence without changing barrel travel', () => {
+  const r = new Repeater(iwcWorks);
+  for (const [minute,travel] of [[59,4.11],[212,1.56],[476,3.06]]) {
+    r.reset();
+    r.setSlide(1,driver(minute));
+    near(r.wind,travel);
+  }
+  near(iwcWorks.period.hour,.625);
+  near(iwcWorks.period.quarter,5/6);
+  near(iwcWorks.period.minute,5/12);
 });
 
 test('IWC stroke interlock and counter depth govern the strikes', () => {

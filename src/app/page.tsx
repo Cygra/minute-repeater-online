@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  AudioLines, BookOpen, Box, ChevronDown, Clock3, Eye, Focus, Github, GraduationCap,
+  AudioLines, BookOpen, Box, ChevronDown, Clock3, ExternalLink, Eye, Focus, Github, GraduationCap,
   Layers3, Minus, Mouse, Pause, Pencil, Play, Plus, RotateCcw, Rotate3D, ScanSearch,
   Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -13,6 +13,7 @@ import { channels } from '@/lib/repeater/snails';
 import { iwcParts, parts as classicParts, readerChannel, related, type Part } from '@/lib/repeater/parts';
 import type { mount, View } from '@/lib/repeater/viewer';
 
+const iwcSource = 'https://www.iwc.com/ww-en/complications/minute-repeater';
 const moduleParts = { ...classicParts, ...iwcParts };
 const phaseLabels: Record<Phase, string> = {
   idle: '启动报时', wind: '滑杆上弦', return: '滑杆复位', drop: '探针下落', read: '探针读时', hour: '报时', quarter: '报刻', minute: '报分', lock: '归位',
@@ -88,8 +89,8 @@ export default function Home() {
   const guide = useRef<HTMLDialogElement>(null);
   const viewer = useRef<ReturnType<typeof mount> | null>(null);
   const audio = useRef<Gongs | null>(null);
-  const [clock] = useState(() => new Movement(iwcWorks));
-  const [iwc, setIwc] = useState(true);
+  const [clock] = useState(() => new Movement(classicWorks));
+  const [iwc, setIwc] = useState(false);
   const parts = iwc ? moduleParts : classicParts;
   const [status, setStatus] = useState<ReturnType<typeof snapshot>>();
   const [ready, setReady] = useState(false);
@@ -215,8 +216,8 @@ export default function Home() {
     <header>
       <div className="brand"><Mark/><h1>三问腕表</h1><span>MINUTE REPEATER</span></div>
       <div className="model-switch" role="group" aria-label="选择机芯">
-        <button disabled={busy} aria-pressed={iwc} onClick={() => changeModel(true)}>IWC 三问机构</button>
         <button disabled={busy} aria-pressed={!iwc} onClick={() => changeModel(false)}>传统三问</button>
+        <button disabled={busy} aria-pressed={iwc} onClick={() => changeModel(true)}>IWC 三问机构</button>
       </div>
       <nav>
         <button className="guide" onClick={() => guide.current?.showModal()} aria-label="操作指南"><BookOpen size={18}/><span>操作指南</span></button>
@@ -268,7 +269,12 @@ export default function Home() {
           }}><Eye/></button>
           <button className="icon" title="重置视角" aria-label="重置视角" onClick={() => viewer.current?.setView('reset')}><Focus/></button>
         </div>
-        <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放{iwc && <><span/><AudioLines size={14}/>{dial ? '左侧下拨报时，右侧表冠调时' : '向下拨动左侧上弦杆报时'}</>}</div>
+        <div className="stage-footer">
+          <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放{iwc && <><span/><AudioLines size={14}/>{dial ? '左侧下拨报时，右侧表冠调时' : '向下拨动左侧上弦杆报时'}</>}</div>
+          {iwc && <a className="iwc-source" href={iwcSource} target="_blank" rel="noreferrer">
+            IWC 官网原文<ExternalLink size={14} aria-hidden/>
+          </a>}
+        </div>
       </section>
 
       <aside aria-label="机芯控制">
@@ -342,7 +348,7 @@ export default function Home() {
         <h3><AudioLines/>听懂三问</h3>
         <p>先数低音报时，再数高低双音报刻，最后数高音报分。比如 3:32 会听到三次低音、两组双音和两次高音。面板显示探针能读到的时、刻和余分。</p>
         <h3><Box/>关于模型</h3>
-        {iwc ? <p>参照 <a href="https://www.iwc.com/ww-en/complications/minute-repeater" target="_blank" rel="noreferrer">IWC 三问机构图</a> 和 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61" target="_blank" rel="noreferrer">《The Repeater》第五章</a> 重建。六臂轮每 90 分钟逆时针转一圈，时刻共用齿条。报刻区间长度固定，刻数少时会有一段静默。隐藏齿数、轴向厚度和离合运动为推定值，声音沿用本站录音。</p> :
+        {iwc ? <p>参照 <a href={iwcSource} target="_blank" rel="noreferrer">IWC 三问机构图</a> 和 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61" target="_blank" rel="noreferrer">《The Repeater》第五章</a> 重建。六臂轮每 90 分钟逆时针转一圈，时刻共用齿条。报刻区间长度固定，刻数少时会有一段静默。隐藏齿数、轴向厚度和离合运动为推定值，声音沿用本站录音。</p> :
         <p>以 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=37" target="_blank" rel="noreferrer">Richard Watkins《The Repeater》</a> 第三章为主，参考第五章的离合与防误报机构。为便于观察，零件尺寸和位置经过调整，弹簧、擒纵和离合采用简化运动模型。</p>}
       </div>
     </dialog>
