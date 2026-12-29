@@ -1,6 +1,7 @@
 import { channels } from './snails';
 
-export function readerChannel(key: string | null) {
+export function readerChannel(key: string | null, iwc = false) {
+  if (iwc && key === 'slide') return 'hour';
   return channels.find(id => key === id + 'Cam' || key === id + 'Rack');
 }
 
@@ -39,6 +40,31 @@ export const trains: Part[][] = [
   ['hourCam', 'hourRack', 'low'], ['quarterCam', 'quarterRack', 'high', 'low'],
   ['minuteCam', 'minuteRack', 'high'],
 ];
-export function related(key: Part) {
-  return new Set(trains.filter(group => group.includes(key)).flat());
+export function related(key: Part, iwc = false) {
+  return new Set((iwc ? iwcTrains : trains).filter(group => group.includes(key)).flat());
 }
+
+export const iwcParts = {
+  slide: ['上弦杆', '上弦', '向下拨动左侧上弦杆。销钉抵住时蜗形轮，台阶越深，时刻共用齿条需要转过的角度就越大。'],
+  motion: ['全有或全无保险', '上弦', '左下方的长弹簧和锁钩在满行程时释放分齿条。提前松手，拨爪保持脱开，两只音锤都不会响。'],
+  spring: ['报时发条与滚子离合', '上弦', '发条轴先带动时刻共用齿条。报刻结束后，滚子接通小齿轮，收回分齿条。即使没有余分也要完成上锁行程。'],
+  cannon: ['六臂分传动轮', '读时', '分轮轴每 90 分钟逆时针转一圈。每 15 分钟换一条弯臂，臂尖推移分计数杆，同轴拨指让刻星轮前进一齿。'],
+  hourIndex: ['刻星轮与时星轮', '读时', '刻星轮有十二齿，每刻顺时针跳一齿，三小时转一圈。同轴的三枚拨指每小时拨动时星轮一次。'],
+  hourCam: ['时蜗形轮', '报时', '左下十二级时蜗形轮和时星轮共轴，逆时针跳格。上弦杆的销钉读出小时数。'],
+  quarterCam: ['刻蜗形轮', '报刻', '刻星轮下方有三组重复的四级台阶。计刻杆落到不同深度，决定共用齿条在报完小时后还能走几对齿。'],
+  minuteCam: ['分计数杆与阶梯', '报分', '六臂轮推动弧形随动面，另一端的十五级阶梯记录 0 至 14 分。分齿条销钉落在当前台阶上。'],
+  hourRack: ['时刻共用齿条', '报时', '这副齿条绕报时发条轴转动，先逐齿提起时锤，再通过错开的拨齿交替提起两只音锤。'],
+  quarterRack: ['计刻杆', '报刻', '上端的计刻杆读出刻蜗形轮的深度。到达止挡后时刻齿条停下，发条轴继续走过剩余的报刻区间。'],
+  minuteRack: ['分齿条', '报分', '分齿条与六臂轮同轴。满行程释放后逆时针落到分计数杆的台阶，报刻结束后顺时针回转，依次触发分锤。'],
+  governor: ['增速轮系与离心调速器', '调速', '上弦时空转轮隔开调速器。报时发条释放后，右侧轮系带动右下方的离心飞翼，控制两次敲击的间隔。'],
+  low: ['时锤与外音簧', '敲击', '上方的时锤由长传力杆驱动，敲击外圈长音簧，发出报时低音和报刻双音中的低音。'],
+  high: ['分锤与内音簧', '敲击', '右侧分锤由两层拨爪共用。报刻和报分时，传力杆让锤头敲击内圈短音簧并立即弹离。'],
+  case: ['音簧座与夹板', '支承', '音簧固定在右上方的座上，另一端悬空。使用透视按钮淡化固定夹板，查看下方的拨杆。'],
+} as const;
+
+const iwcTrains: Part[][] = [
+  ['slide','motion','spring','minuteRack'], ['spring','governor'],
+  ['cannon','hourIndex','quarterCam','hourCam'], ['cannon','minuteCam','minuteRack'],
+  ['hourCam','slide','hourRack','low'], ['quarterCam','quarterRack','hourRack','high','low'],
+  ['minuteRack','high','spring'], ['case','low','high'],
+];

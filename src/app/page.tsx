@@ -7,11 +7,13 @@ import {
   Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { Gongs } from '@/lib/repeater/audio';
-import { digital, Movement, type Phase } from '@/lib/repeater/mechanism';
-import { channels, graduation, readContacts } from '@/lib/repeater/snails';
-import { parts, readerChannel, related, type Part } from '@/lib/repeater/parts';
+import { classicWorks, digital, Movement, Repeater, type Phase } from '@/lib/repeater/mechanism';
+import { iwcWorks } from '@/lib/repeater/iwc/works';
+import { channels } from '@/lib/repeater/snails';
+import { iwcParts, parts as classicParts, readerChannel, related, type Part } from '@/lib/repeater/parts';
 import type { mount, View } from '@/lib/repeater/viewer';
 
+const moduleParts = { ...classicParts, ...iwcParts };
 const phaseLabels: Record<Phase, string> = {
   idle: '启动报时', wind: '滑杆上弦', return: '滑杆复位', drop: '探针下落', read: '探针读时', hour: '报时', quarter: '报刻', minute: '报分', lock: '归位',
 };
@@ -20,6 +22,7 @@ const tones = { hour: '低音', quarter: '双音', minute: '高音' };
 
 function snapshot(clock: Movement) {
   const r = clock.repeater;
+  const { readContacts, graduation } = r.works;
   const stops = r.rotations ? r.stops : readContacts(clock.cams);
   return {
     digits: digital(clock.seconds),
@@ -41,13 +44,15 @@ function Switch({ active, onToggle, label }: { active: boolean; onToggle: () => 
   return <button type="button" role="switch" aria-label={label} aria-checked={active} onClick={onToggle} className="toggle"><i/></button>;
 }
 
-function Inspector({ selected, select, inspect, status }: {
+function Inspector({ selected, select, inspect, status, iwc }: {
+  iwc: boolean;
   selected: Part | null;
   select: (id: Part | null) => void;
   inspect: () => void;
   status?: ReturnType<typeof snapshot>;
 }) {
-  const id = readerChannel(selected);
+  const parts = iwc ? moduleParts : classicParts;
+  const id = readerChannel(selected,iwc);
   const ready = status?.phase === 'idle';
   const seated = id && status?.touching[channels.indexOf(id)];
   const tipState = seated ? '已接触' : status?.phase === 'drop' ? '下落中'
@@ -56,7 +61,7 @@ function Inspector({ selected, select, inspect, status }: {
     <div className="picker">
       <select aria-label="选择零件" value={selected ?? ''} onChange={e => select(e.target.value as Part || null)}>
         <option value="">点选模型或选择零件</option>
-        {(Object.keys(parts) as Part[]).map(id => <option key={id} value={id}>{parts[id][0]}</option>)}
+        {(Object.keys(iwc ? iwcParts : classicParts) as Part[]).map(id => <option key={id} value={id}>{parts[id][0]}</option>)}
       </select>
       <ChevronDown size={16}/>
     </div>
@@ -68,7 +73,7 @@ function Inspector({ selected, select, inspect, status }: {
     {selected && <>
       <p>{parts[selected][2]}</p>
       <div className="linked"><span>关联零件</span>
-        {[...related(selected)].filter(id => id !== selected).map(id =>
+        {[...related(selected,iwc)].filter(id => id !== selected).map(id =>
           <button key={id} onClick={() => select(id)}>{parts[id][0]}</button>)}
       </div>
     </>}
@@ -80,7 +85,9 @@ export default function Home() {
   const guide = useRef<HTMLDialogElement>(null);
   const viewer = useRef<ReturnType<typeof mount> | null>(null);
   const audio = useRef<Gongs | null>(null);
-  const [clock] = useState(() => new Movement());
+  const [clock] = useState(() => new Movement(iwcWorks));
+  const [iwc, setIwc] = useState(true);
+  const parts = iwc ? moduleParts : classicParts;
   const [status, setStatus] = useState<ReturnType<typeof snapshot>>();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
@@ -104,6 +111,7 @@ export default function Home() {
 
   useEffect(() => {
     let disposed = false, frame = 0, lastUpdate = -1;
+    let wasPaused = false;
     const gongs = new Gongs();
     audio.current = gongs;
     let previous = performance.now();
@@ -123,7 +131,8 @@ export default function Home() {
       if (busy && !clock.repeater.busy && !clock.manual && !clock.slow) clock.sync();
       viewer.current?.draw(dt);
       const instant = Math.floor(clock.seconds);
-      if (clock.repeater.busy || busy || instant !== lastUpdate) {
+      if ((busy && !clock.paused) || busy !== clock.repeater.busy || instant !== lastUpdate || clock.paused !== wasPaused) {
+        wasPaused = clock.paused;
         setStatus(snapshot(clock));
         lastUpdate = instant;
       }
@@ -147,12 +156,13 @@ export default function Home() {
       viewer.current = null;
       gongs.dispose();
     };
-  }, [clock, retry]);
+  }, [clock, retry, iwc]);
 
   const digits = status?.digits || ['--','--','--'];
   const phase = status?.phase ?? 'idle';
   const busy = phase !== 'idle';
-  const channelIndex = channels.findIndex(id => id === phase);
+  const waiting = iwc && phase === 'quarter' && status?.progress[1] === status?.readings[1];
+  const channelIndex = waiting ? -1 : channels.findIndex(id => id === phase);
   const canPause = busy && phase !== 'wind' && phase !== 'return';
   const start = (pauseOnRead = false) => {
     audio.current?.unlock();
@@ -175,9 +185,29 @@ export default function Home() {
     }
   }
 
-  return <main className="app">
+  function changeModel(next: boolean) {
+    if (next === iwc || clock.repeater.busy) return;
+    clock.repeater = new Repeater(next ? iwcWorks : classicWorks);
+    clock.explosion = 0;
+    clock.transparent = false;
+    select(null);
+    setDrag(null);
+    setExplosion(0);
+    setTransparent(false);
+    setReady(false);
+    setError(false);
+    setStatus(snapshot(clock));
+    setIwc(next);
+  }
+  const eye = iwc ? '透视固定夹板' : '透明表壳与指针';
+
+  return <main className={iwc ? 'app drawing' : 'app'}>
     <header>
       <div className="brand"><Mark/><h1>三问腕表</h1><span>MINUTE REPEATER</span></div>
+      <div className="model-switch" role="group" aria-label="选择机芯">
+        <button disabled={busy} aria-pressed={iwc} onClick={() => changeModel(true)}>IWC 三问机构</button>
+        <button disabled={busy} aria-pressed={!iwc} onClick={() => changeModel(false)}>传统三问</button>
+      </div>
       <nav>
         <button className="guide" onClick={() => guide.current?.showModal()} aria-label="操作指南"><BookOpen size={18}/><span>操作指南</span></button>
         <button className="icon" aria-label={muted ? '打开声音' : '静音'} title={muted ? '打开声音' : '静音'} onClick={() => {
@@ -194,7 +224,7 @@ export default function Home() {
       <section className="stage" aria-label="三维机芯">
         <div className="viewport">
           <div className="reticle" aria-hidden><div/></div>
-          <canvas ref={canvas} aria-label="拖动旋转机芯，滚轮缩放，向下拨左侧滑杆，转动右侧表冠调时"/>
+          <canvas ref={canvas} aria-label={iwc ? "IWC 三问机构，拖动旋转，滚轮缩放，向下拨左侧上弦杆" : "拖动旋转机芯，滚轮缩放，向下拨左侧滑杆，转动右侧表冠调时"}/>
           <svg className="probe-overlay" width="100%" height="100%" aria-hidden="true">
             <path/>
             <circle r="9"/>
@@ -214,17 +244,17 @@ export default function Home() {
         </div>
         <div className="view-controls">
           {(['front', 'back', 'side'] as const).map((id,i) =>
-            <button key={id} aria-pressed={id === view} onClick={() => viewer.current?.setView(id)}>{['正面','背面','侧面'][i]}</button>)}
+            <button key={id} aria-pressed={id === view || (iwc && view === 'reset' && id === 'front')} onClick={() => viewer.current?.setView(id)}>{['正面','背面','侧面'][i]}</button>)}
           <em/>
           <button className="icon" title="缩小" aria-label="缩小" onClick={() => viewer.current?.scale(.84)}><Minus/></button>
           <button className="icon" title="放大" aria-label="放大" onClick={() => viewer.current?.scale(1.19)}><Plus/></button>
           <em/>
-          <button className="icon" title="透明表壳与指针" aria-label="透明表壳与指针" aria-pressed={transparent} onClick={() => {
+          <button className="icon" title={eye} aria-label={eye} aria-pressed={transparent} onClick={() => {
             clock.transparent = !transparent; setTransparent(!transparent);
           }}><Eye/></button>
           <button className="icon" title="重置视角" aria-label="重置视角" onClick={() => viewer.current?.setView('reset')}><Focus/></button>
         </div>
-        <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放</div>
+        <div className="hint"><Rotate3D size={15}/>拖动旋转 <span/> <Mouse size={14}/>滚轮缩放{iwc && <><span/><AudioLines size={14}/>向下拨动左侧上弦杆报时</>}</div>
       </section>
 
       <aside aria-label="机芯控制">
@@ -258,7 +288,7 @@ export default function Home() {
             <button className="play" disabled={!canPause} aria-label={canPause ? (status?.paused ? '继续报时' : '暂停报时') : undefined}
               onClick={() => { clock.paused = !clock.paused; setStatus(snapshot(clock)); }}>
               {status?.paused ? <Play size={17}/> : canPause ? <Pause size={17}/> : <AudioLines size={20}/>}
-              {status?.paused ? '继续报时' : phaseLabels[phase]}
+              {status?.paused ? '继续报时' : waiting ? '离合切换' : phaseLabels[phase]}
               {phase === 'wind' ? ' ' + status?.wind + '%' : status && channelIndex >= 0 &&
               ' · ' + Math.floor(status.progress[channelIndex]) + ' / ' + status.readings[channelIndex]}
             </button>
@@ -279,8 +309,8 @@ export default function Home() {
             <Switch label="零件教学" active={teaching} onToggle={() => {
               clock.teaching = !teaching; setTeaching(!teaching); select(null);
             }}/></div>
-          {teaching && <Inspector selected={selected} select={select} status={status} inspect={() => {
-            if (!readerChannel(selected)) select('minuteCam');
+          {teaching && <Inspector iwc={iwc} selected={selected} select={select} status={status} inspect={() => {
+            if (!readerChannel(selected,iwc)) select('minuteCam');
             start(true);
           }}/>}
         </div>
@@ -291,13 +321,14 @@ export default function Home() {
         <button className="icon close" aria-label="关闭" onClick={() => guide.current?.close()}><X/></button>
         <h2>操作指南</h2>
         <h3><Rotate3D/>观察机芯</h3>
-        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视表壳和指针，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择蜗形轮后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，白圈标出接触点。</p>
+        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视{iwc ? '固定夹板' : '表壳和指针'}，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择{iwc ? '计数杆或蜗形轮' : '蜗形轮'}后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，{iwc ? '绿色' : '白色'}圆圈标出接触点。</p>
         <h3><Clock3/>调时与报时</h3>
-        <p>上下拖动右侧表冠，或点击数字时间精确设置。将左侧滑杆向下拨到底再松开，也可以按「启动报时」。报时期间调时锁定。慢动作会将整套机芯放慢至 1/10。</p>
+        <p>{iwc ? '点击数字时间调时。将左侧的上弦杆向下拨到底再松开，' : '上下拖动右侧表冠，或点击数字时间精确设置。将左侧滑杆向下拨到底再松开，'}也可以按「启动报时」。报时期间调时锁定。慢动作会将整套机芯放慢至 1/10。</p>
         <h3><AudioLines/>听懂三问</h3>
         <p>先数低音报时，再数高低双音报刻，最后数高音报分。比如 3:32 会听到三次低音、两组双音和两次高音。面板显示探针能读到的时、刻和余分。</p>
         <h3><Box/>关于模型</h3>
-        <p>以 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=37" target="_blank" rel="noreferrer">Richard Watkins《The Repeater》</a> 第三章为主，参考第五章的离合与防误报机构。为便于观察，零件尺寸和位置经过调整，弹簧、擒纵和离合采用简化运动模型。</p>
+        {iwc ? <p>参照 <a href="https://www.iwc.com/ww-en/complications/minute-repeater" target="_blank" rel="noreferrer">IWC 三问机构图</a> 和 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61" target="_blank" rel="noreferrer">《The Repeater》第五章</a> 重建。六臂轮每 90 分钟逆时针转一圈，时刻共用齿条。报刻区间长度固定，刻数少时会有一段静默。隐藏齿数、轴向厚度和离合运动为推定值，声音沿用本站录音。</p> :
+        <p>以 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=37" target="_blank" rel="noreferrer">Richard Watkins《The Repeater》</a> 第三章为主，参考第五章的离合与防误报机构。为便于观察，零件尺寸和位置经过调整，弹簧、擒纵和离合采用简化运动模型。</p>}
       </div>
     </dialog>
   </main>;

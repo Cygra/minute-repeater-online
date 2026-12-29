@@ -19,7 +19,7 @@ interface RackDesign {
   pallets: { tone: Tone; point: XY; offset: number }[];
 }
 
-function cutSnail(spec: RackDesign) {
+export function cutSnail(spec: RackDesign, indexed = spec.id === 'hour') {
   const { pivot, center, sign, outer, pitch, clearance, cuts } = spec;
   const dx = pivot[0] - center[0], dy = pivot[1] - center[1];
   const length = Math.hypot(dx, dy), bearing = Math.atan2(dy, dx);
@@ -29,7 +29,7 @@ function cutSnail(spec: RackDesign) {
   // Both the step boundaries and the feeler follow this same circular arc.
   const radiusAt = (arm: number) => 2 * length * Math.sin(arm / 2);
   const azimuth = (arm: number) => bearing - sign * (Math.PI - arm) / 2;
-  const zero = azimuth(0) - (spec.id === 'hour' ? step / 2 : 0);
+  const zero = azimuth(0) - (indexed ? step / 2 : 0);
   const profile = cuts.map((cut, index) => {
     const arm = outer - pitch * cut;
     return { start: zero + index * step, radius: radiusAt(arm) };

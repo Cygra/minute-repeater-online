@@ -189,3 +189,31 @@ dialog::backdrop { background: #000a; backdrop-filter: blur(5px); }
   .view-controls button:not(.icon) { padding-inline: 8px; }
   .view-controls em { margin: 0 2px; }
 }
+
+.model-switch { display: flex; padding: 3px; border-radius: 22px; background: #090b0d; border: 1px solid var(--line); }
+.model-switch button { font-size: 14px; letter-spacing: .03em; color: #adb0b4; padding: 6px 18px; border-radius: 19px; }
+.model-switch button[aria-pressed=true] { color: #f3d5a4; background: #2e2c29; box-shadow: inset 0 0 0 1px #e1bd811f; }
+.model-switch button:disabled:not([aria-pressed=true]) { opacity: .55; }
+.drawing { background: white; }
+.drawing header { background: #101215; }
+.drawing .reticle { display: none; }
+.drawing .hint { color: #62676c; }
+.drawing .loading { color: #55482e; }
+.drawing .view-controls { background: #f6f6f5; color: #424448; border-color: #0002; box-shadow: 0 3px 12px #00000008; }
+.drawing .view-controls em { background: #0002; }
+.drawing .view-controls button[aria-pressed=true] { background: #282b30; color: white; }
+.drawing .view-controls button:hover { color: #986318; }
+.drawing .view-controls button[aria-pressed=true]:hover { color: var(--gold); }
+.drawing .probe-overlay { stroke: #514735; filter: drop-shadow(0 1px 1px #fff); }
+.drawing .probe-overlay circle { stroke: #ae6706; }
+.drawing .probe-overlay.seated circle { stroke: #006561; }
+@media(max-width: 1020px) {
+  .brand span { display: none; }
+  .model-switch button { font-size: 13px; padding-inline: 13px; }
+}
+@media(max-width: 690px) {
+  .app { --head: 106px; }
+  header { display: grid; grid-template-columns: 1fr auto; grid-template-rows: 57px auto; padding: 0 5vw 10px; }
+  .model-switch { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
+  .model-switch button { min-width: 115px; padding: 5px 12px; }
+}

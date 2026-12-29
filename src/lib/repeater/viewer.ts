@@ -1,8 +1,10 @@
 import * as T from 'three';
+import { buildModule, probe } from './iwc/model';
+import { iwcWorks } from './iwc/works';
 import { buildWatch } from './model';
 import { studio, type Finish } from './workshop';
 import { readerChannel, related, type Part } from './parts';
-import { contact, probeTip, racks } from './snails';
+import { probeTip, racks } from './snails';
 import { layers, rimHeight } from './readers';
 import { clamp, SLIDE_LENGTH } from './train';
 import type { Movement } from './mechanism';
@@ -16,15 +18,16 @@ interface Events {
 }
 
 export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events) {
+  const iwc = clock.repeater.works === iwcWorks;
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(clamp(window.devicePixelRatio, 1.45, 2));
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMapping = iwc ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = .81;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.type = iwc ? T.VSMShadowMap : T.PCFShadowMap;
   const scene = new T.Scene();
-  const camera = new T.PerspectiveCamera(31, 1, .5, 180);
-  const env = studio();
+  const camera = iwc ? new T.OrthographicCamera(-12,12,12,-12,.5,180) : new T.PerspectiveCamera(31, 1, .5, 180);
+  const env = iwc ? null : studio();
   scene.environment = env;
   scene.environmentIntensity = .59;
   const key = new T.DirectionalLight(0xfff1db, 1.75);
@@ -37,19 +40,33 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   key.shadow.radius = 2;
   const fill = new T.DirectionalLight(0xc4d7ff, 1.48);
   fill.position.set(13,-7,-14);
-  scene.add(key, fill, new T.HemisphereLight(0xfff7e5, 0xd4e0ff, .63));
-  const model = buildWatch(clock);
+  const paper = iwc ? new T.Mesh(new T.PlaneGeometry(90,90),new T.ShadowMaterial({opacity:.32})) : null;
+  if (paper) {
+    key.color.set(0xffffff);
+    key.position.set(1.25,2.65,33);
+    key.intensity = 2.05;
+    key.shadow.radius = 8;
+    key.shadow.bias = -.0003;
+    key.shadow.normalBias = .012;
+    fill.color.set(0xffffff);
+    fill.intensity = 1.9;
+    paper.receiveShadow = true;
+    paper.position.z = -1.23;
+    scene.add(key,fill,new T.AmbientLight(0xffffff,1.38),paper);
+  } else scene.add(key, fill, new T.HemisphereLight(0xfff7e5, 0xd4e0ff, .63));
+  const model = iwc ? buildModule(clock) : buildWatch(clock);
   const { root, parts } = model;
   scene.add(root);
 
   const zoom = { current: 1, target: 1 };
-  let width = 1, height = 1;
+  let width = 1, height = 1, lastFrame = "";
   function resize() {
+    lastFrame = "";
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
+    if (camera instanceof T.PerspectiveCamera) camera.aspect = width / height;
     camera.updateProjectionMatrix();
   }
   const observer = new ResizeObserver(resize);
@@ -60,7 +77,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   const origin = new T.Vector3();
   const pan = new T.Vector3();
   const presets = {
-    reset: new T.Euler(-.175, .248, -.045, 'YXZ'),
+    reset: iwc ? new T.Euler() : new T.Euler(-.175, .248, -.045, 'YXZ'),
     front: new T.Euler(), back: new T.Euler(0, Math.PI, 0),
     side: new T.Euler(0, -Math.PI/2, 0),
   };
@@ -70,7 +87,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     zoom.target = 1;
     events.changeView(v);
   };
-  setView('reset');
+  setView(iwc ? 'front' : 'reset');
   root.quaternion.copy(target);
   const expand = (amount: number) => {
     if (clock.explosion === 0 && amount > 0) {
@@ -88,7 +105,8 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     const next = clamp(zoom.target * ratio, .55, 5);
     if (clientX != null && clientY != null) {
       const bounds = canvas.getBoundingClientRect();
-      const unit = camera.position.z * 2 * Math.tan(camera.fov * Math.PI / 360) / height;
+      const unit = camera instanceof T.OrthographicCamera ? 2*camera.top/height :
+        camera.position.z * 2 * Math.tan(camera.fov * Math.PI / 360) / height;
       const focus = new T.Vector3(clientX - bounds.left - width / 2, height / 2 - clientY + bounds.top, 0);
       pan.addScaledVector(focus, unit * (zoom.target / next - 1));
     }
@@ -160,7 +178,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     prev.copy(p);
     switch (dragMode) {
       case 'slide':
-        clock.repeater.setSlide(total.dot(axis) / axis.lengthSq());
+        clock.repeater.setSlide(total.dot(axis) / axis.lengthSq(),clock.driver);
         break;
       case 'crown': {
         // Keep the seconds train running independently during hand-setting.
@@ -217,9 +235,24 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   const dim = new T.MeshStandardMaterial({ color: 0x414856, roughness: .58, transparent: true, opacity: .132, depthWrite: false });
   const accent = new T.MeshStandardMaterial({ color: 0xff9f3e, emissive: 0x9c4203, metalness: .46, roughness: .33 });
   const focus = new T.MeshStandardMaterial({ color: 0x40d6d5, emissive: 0x138a86, metalness: .32, roughness: .32 });
+  if (iwc) {
+    accent.color.set(0xe6a145);
+    accent.emissive.set(0x542000);
+    focus.color.set(0x16bcb9);
+    focus.emissive.set(0x004842);
+    accent.metalness = focus.metalness = .15;
+    accent.roughness = focus.roughness = .67;
+  }
   let appearance = "";
   function highlight(id: Part | null) {
-    const linked = id ? related(id) : null;
+    const channel = readerChannel(id,iwc);
+    const linked = id ? related(id,iwc) : null;
+    if (iwc && channel && linked) {
+      // Expose the actual contact pair below the star and lever bridges.
+      linked.clear();
+      linked.add((channel+'Cam') as Part);
+      linked.add(channel === 'hour' ? 'slide' : (channel+'Rack') as Part);
+    }
     for (const part of parts) {
       for (const child of part.children) {
         const mesh = child as T.Mesh;
@@ -234,12 +267,14 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   const marker = overlay.querySelector('circle')!;
   const path = overlay.querySelector('path')!;
   function showProbe() {
-    const id = readerChannel(clock.selected);
+    const id = readerChannel(clock.selected,iwc);
     overlay.style.display = id ? 'block' : 'none';
     if (!id) return;
-    const rack = racks[id], r = clock.repeater;
-    const from = r.travel[id], to = r.rotations ? r.stops[id] : contact(rack, clock.cams[id]);
+    const r = clock.repeater;
+    const from = r.travel[id], to = r.rotations ? r.stops[id] : r.works.readContacts(clock.cams)[id];
     const point = (travel: number) => {
+      if (iwc) return project(...probe(id,travel,clock.layerSpacing));
+      const rack = racks[id];
       const [x, y] = probeTip(rack, travel);
       return project(x + rack.pivot[0], y + rack.pivot[1], layers[id] * clock.layerSpacing + rimHeight);
     };
@@ -261,6 +296,15 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   function draw(dt: number) {
     if (!width || !height) return;
     const key = [clock.selected, clock.transparent, clock.explosion > .1].join('/');
+    // The exposed repeater has no continuously oscillating balance. Between
+    // beats, reuse the last frame as soon as the camera has settled.
+    if (iwc) {
+      const r = clock.repeater;
+      const state = [key,clock.driver,clock.explosion,r.phase,r.elapsed,r.slide].join('/');
+      if (lastFrame === state && root.quaternion.angleTo(target) < .00005 &&
+          root.position.distanceToSquared(pan) < 1e-8 && Math.abs(zoom.target-zoom.current) < .00002) return;
+      lastFrame = state;
+    }
     if (appearance !== key) {
       appearance = key;
       highlight(clock.selected as Part | null);
@@ -270,12 +314,24 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     root.quaternion.slerp(target, u);
     root.position.lerp(pan, u);
     zoom.current += (zoom.target - zoom.current) * u;
-    const fit = Math.max(22.35, (width < 600 ? 25.8 : 27.5) / camera.aspect);
-    camera.position.z = fit * (1 + .34 * clock.explosion) / (2 * Math.tan(camera.fov * Math.PI / 360) * zoom.current);
+    if (camera instanceof T.OrthographicCamera) {
+      const aspect = width/height;
+      const half = 10.97*Math.max(1,1/aspect)*(1+.16*clock.explosion)/zoom.current;
+      camera.top = half;
+      camera.bottom = -half;
+      camera.right = half*aspect;
+      camera.left = -camera.right;
+      camera.position.z = 40;
+      camera.updateProjectionMatrix();
+      if (paper) paper.visible = !clock.selected && !clock.explosion && root.quaternion.w > .9995;
+    } else {
+      const fit = Math.max(22.35, (width < 600 ? 25.8 : 27.5) / camera.aspect);
+      camera.position.z = fit * (1 + .34 * clock.explosion) / (2 * Math.tan(camera.fov * Math.PI / 360) * zoom.current);
+    }
     camera.updateMatrixWorld();
     renderer.render(scene, camera);
     showProbe();
-    const labels = !clock.selected && clock.explosion < .01 && zoom.target < 1.16 && zoom.target > .85 &&
+    const labels = !iwc && !clock.selected && clock.explosion < .01 && zoom.target < 1.16 && zoom.target > .85 &&
       root.quaternion.w > .95 && width > 610 && !clock.repeater.busy;
     for (const [el, x, y] of [[slideLabel, -10.61, 1.58], [crownLabel, 11.35, 0]] as const) {
       el.hidden = !labels;
@@ -295,7 +351,9 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
       materials.add(object.userData.original);
     });
     materials.forEach(mat => { mat.map?.dispose(); mat.dispose(); });
-    env.dispose();
+    paper?.geometry.dispose();
+    paper?.material.dispose();
+    env?.dispose();
     key.shadow.dispose();
     renderer.dispose();
   }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Movement, Repeater, type Impact } from '../src/lib/repeater/mechanism';
+import { clutch, train } from '../src/lib/repeater/iwc/train';
 import { channels, contact, racks, snails } from '../src/lib/repeater/snails';
 import { angle, going, meshes, mod, motion, TAU, toothOutline, type XY } from '../src/lib/repeater/train';
 
@@ -120,7 +121,7 @@ test('no teeth penetrate their mate over a full mesh cycle', () => {
     }
     return hit;
   }
-  for (const pair of meshes) {
+  for (const pair of [...meshes, ...train, clutch]) {
     for (const [a, b] of [pair, [pair[1], pair[0]]]) {
       const vertices = toothOutline(a), mate = toothOutline(b);
       for (let step = 0; step < 24; ++step) {

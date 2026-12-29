@@ -1,4 +1,4 @@
-import { channels, positions, racks, readContacts, snails, type Channel, type Positions, type Tone } from './snails';
+import { channels, graduation, positions, racks, readContacts, snails, type Channel, type Positions, type Tone } from './snails';
 import { clamp, going, mod, SLIDE_LENGTH, TAU, winding } from './train';
 
 export type Phase = 'idle' | 'wind' | 'return' | 'drop' | 'read' | Channel | 'lock';
@@ -7,9 +7,27 @@ const FALL = .038;
 const fullWind = SLIDE_LENGTH / winding.radius;
 // Reduction between the barrel arbor and each gathering arm. The two quarter
 // pallets share one tooth pitch. Dead travel at the detent does not strike.
-const pitchTime = { hour: .39, quarter: .49, minute: .32 };
-const deadTime = .13;
-const angularSpeed = .31;
+export const classicWorks = {
+  cams: snails, readContacts, racks, graduation,
+  period: { hour: .39, quarter: .49, minute: .32 }, speed: .31, fullWind,
+  delays: () => ({ hour: .13, quarter: .13, minute: .13 }),
+};
+
+export interface StrikeWorks {
+  cams: typeof snails;
+  readContacts: typeof readContacts;
+  graduation: typeof graduation;
+  racks: Record<Channel, {
+    clearance: number;
+    pitch: number;
+    trips: { tone: Tone; travel: number }[];
+  }>;
+  period: Positions;
+  speed: number;
+  fullWind: number;
+  delays: (stops: Positions) => Positions;
+  readHourOnWind?: boolean;
+}
 
 class Hammer {
   lift = .18;
@@ -57,30 +75,53 @@ export class Repeater {
   stops = positions();
   hits = positions();
   hammers = { low: new Hammer(), high: new Hammer() };
-  private limit = fullWind;
+  private limit = 0;
+  private delays = positions();
   private overrun = 0;
+
+  constructor(readonly works: StrikeWorks = classicWorks) {}
 
   get busy() { return this.phase !== 'idle'; }
   get locked() { return this.busy && this.phase !== 'wind'; }
   touching(id: Channel) {
     return this.rotations !== null && this.travel[id] === this.stops[id];
   }
-  get energy() { return (this.wind / fullWind) ** 2; }
+  get energy() { return (this.wind / this.works.fullWind) ** 2; }
 
   private enter(next: Phase) {
     this.phase = next;
     this.phaseTime = 0;
   }
 
-  setSlide(progress: number) {
+  private requiredWind(stops: Positions, delays: Positions) {
+    let total = 0;
+    for (const id of channels) {
+      const { clearance, pitch } = this.works.racks[id];
+      total += this.works.speed * (delays[id] + (stops[id]-clearance)*this.works.period[id]/pitch);
+    }
+    return total;
+  }
+
+  private moveSlide(progress: number, driver: number) {
+    this.slide = clamp(progress);
+    this.wind = this.slide * this.works.fullWind;
+    if (this.works.readHourOnWind) {
+      // The winding lever itself carries the hour pin in this construction.
+      // Both pallets remain blocked until the slide completes its stroke.
+      const preview = this.works.readContacts(this.works.cams(driver));
+      this.travel.hour = this.slide * preview.hour;
+      this.wind = this.slide * this.requiredWind(preview,this.works.delays(preview));
+    }
+  }
+
+  setSlide(progress: number, driver = 0) {
     if (this.locked) return;
     if (!this.busy) {
       this.hits = positions();
       this.elapsed = 0;
       this.enter('wind');
     }
-    this.slide = clamp(progress);
-    this.wind = this.slide * fullWind;
+    this.moveSlide(progress,driver);
   }
 
   start(pauseOnRead = false) {
@@ -99,13 +140,13 @@ export class Repeater {
     }
     // The all-or-nothing detent releases the feelers together. A holding
     // pawl preserves their reading if the hands advance during the strike.
-    this.rotations = snails(driver);
-    this.stops = readContacts(this.rotations);
-    this.limit = 0;
-    for (const id of channels) {
-      const { clearance, pitch } = racks[id];
-      const displacement = this.stops[id] - clearance;
-      this.limit += angularSpeed * (deadTime + displacement * pitchTime[id] / pitch);
+    this.rotations = this.works.cams(driver);
+    this.stops = this.works.readContacts(this.rotations);
+    this.delays = this.works.delays(this.stops);
+    this.limit = this.requiredWind(this.stops,this.delays);
+    if (this.works.readHourOnWind) {
+      this.travel.hour = this.stops.hour;
+      this.wind = this.limit;
     }
     // Slipping bridle: only the working part of the wind couples to the train.
     this.overrun = Math.max(0, this.wind - this.limit);
@@ -114,7 +155,7 @@ export class Repeater {
 
   reset() {
     const angle = this.governorAngle;
-    Object.assign(this, new Repeater());
+    Object.assign(this, new Repeater(this.works));
     this.governorAngle = angle;
   }
 
@@ -132,17 +173,17 @@ export class Repeater {
       const phase = this.phase;
       if (phase === 'wind') {
         if (this.auto) {
-          this.setSlide(this.slide + dt / .49);
+          this.setSlide(this.slide + dt / .49, driver + seconds * TAU / 3600);
           if (this.slide === 1) this.release(driver + seconds * TAU / 3600);
         }
       } else if (phase === 'return') {
-        this.slide = Math.max(0, this.slide - dt * 4);
-        this.wind = this.slide * fullWind;
+        this.moveSlide(this.slide - dt * 4,driver + seconds * TAU / 3600);
         if (!this.slide) this.enter('idle');
       } else if (phase === 'drop') {
         this.slide = Math.max(0, this.slide - dt * 4);
         this.wind = this.limit + this.overrun * (1 - clamp(this.phaseTime / .26));
         for (const id of channels) {
+          if (id === 'hour' && this.works.readHourOnWind) continue;
           const u = clamp(this.phaseTime / .23);
           this.travel[id] = this.stops[id] * u ** 2;
         }
@@ -164,17 +205,17 @@ export class Repeater {
         }
       } else {
         // A preloaded spring drives a fly governor with quadratic drag.
-        const torque = .94 + this.wind / fullWind * .12;
-        this.speed += 7 * (torque - (this.speed / angularSpeed) ** 2) * dt;
+        const torque = .94 + this.wind / this.works.fullWind * .12;
+        this.speed += 7 * (torque - (this.speed / this.works.speed) ** 2) * dt;
         const turn = this.speed * dt;
         this.governorAngle -= turn;
         this.wind = Math.max(0, this.wind - turn);
-        const { pitch, clearance, trips } = racks[phase];
+        const { pitch, clearance, trips } = this.works.racks[phase];
         const before = this.travel[phase];
-        const displacement = turn / angularSpeed;
-        const loaded = Math.min(displacement, Math.max(0, (before - clearance) * pitchTime[phase] / pitch));
-        const after = Math.max(0, before - loaded * pitch / pitchTime[phase] -
-          (displacement - loaded) * clearance / deadTime);
+        const displacement = turn / this.works.speed;
+        const loaded = Math.min(displacement, Math.max(0, (before - clearance) * this.works.period[phase] / pitch));
+        const after = Math.max(0, before - loaded * pitch / this.works.period[phase] -
+          (displacement - loaded) * clearance / this.delays[phase]);
         this.travel[phase] = after;
         // Only a tooth crossing its pallet on the return stroke releases a hammer.
         for (const tooth of trips) {
@@ -233,7 +274,8 @@ export class GoingTrain {
 }
 
 export class Movement {
-  repeater = new Repeater();
+  repeater: Repeater;
+  constructor(works: StrikeWorks = classicWorks) { this.repeater = new Repeater(works); }
   going = new GoingTrain(localSeconds());
   private handOffset = 0;
   manual = false;
@@ -249,7 +291,7 @@ export class Movement {
   get layerSpacing() { return 1 + this.explosion * 3.9; }
   get seconds() { return this.going.position + this.handOffset; }
   get driver() { return this.trainAngle - TAU * this.handOffset / 3600; }
-  get cams() { return this.repeater.rotations ?? snails(this.driver); }
+  get cams() { return this.repeater.rotations ?? this.repeater.works.cams(this.driver); }
   get trainAngle() { return this.going.driver; }
   get running() { return this.going.position; }
 
