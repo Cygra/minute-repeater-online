@@ -1,3 +1,4 @@
+import type { Texture } from 'three';
 import type { Movement, Repeater } from '../mechanism';
 import type { Channel, Tone } from '../snails';
 import { clamp, TAU, type XY } from '../train';
@@ -76,7 +77,7 @@ function buildReaders(layer: Layer, clock: Movement) {
       const w = 9*Math.sqrt(1-t);
       edge.unshift([x-w,y]); if (w) edge.push([x+w,y]);
     }
-    drive.plate(edge.map(p => turn(p,axes.minute,a)),250,0,5,[],0);
+    drive.plate(edge.map(p => turn(p,axes.minute,a)),250,0,5,[],0,'steel',axes.minute);
   }
   drive.screw(axes.minute,16,0,5);
   const shaft = layer('cannon',-26,axes.minute);
@@ -208,8 +209,8 @@ function buildRacks(layer: Layer, clock: Movement) {
   bridge.screw([747,591],14,-1.27);
 }
 
-export function buildModule(clock: Movement) {
-  const { layer,finish } = workshop();
+export function buildModule(clock: Movement, envMap?: Texture) {
+  const { layer,finish } = workshop(envMap);
   buildTrain(layer,clock);
   buildReaders(layer,clock);
   buildRacks(layer,clock);

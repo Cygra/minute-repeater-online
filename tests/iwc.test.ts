@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Group, Line3, Mesh, Vector3 } from 'three';
-import { bells, hammerAngle } from '../src/lib/repeater/iwc/hammers';
+import { Box3, BufferAttribute, Group, Line3, Mesh, Vector3 } from 'three';
+import { bells, gongRadius, hammerAngle } from '../src/lib/repeater/iwc/hammers';
 import { buildModule, pallets, probe } from '../src/lib/repeater/iwc/model';
 import { unit, xy } from '../src/lib/repeater/iwc/plate';
 import { clutch, train } from '../src/lib/repeater/iwc/train';
@@ -138,6 +138,25 @@ function vertices(g: Group) {
   const pos = mesh.geometry.getAttribute('position');
   return Array.from({length:pos.count},(_,i) => new Vector3().fromBufferAttribute(pos,i));
 }
+
+test('batched IWC surfaces keep their brushing coordinates and the gongs retain their striking radii', () => {
+  for (const g of module3d.parts) {
+    const [mesh] = g.children;
+    assert.ok(mesh instanceof Mesh);
+    for (const name of ['position','color','grain']) {
+      const attribute: BufferAttribute = mesh.geometry.getAttribute(name);
+      assert.equal(attribute.count,mesh.geometry.getAttribute('position').count);
+      assert.ok(attribute.array.every(Number.isFinite),g.name + ' ' + name);
+    }
+  }
+  for (const tone of ['low','high'] as const) {
+    const gong = part(tone,12);
+    const radii = vertices(gong).map(v => Math.hypot(v.x+gong.position.x,v.y+gong.position.y)/unit);
+    near(Math.min(...radii),bells[tone].r-gongRadius,.001);
+    near(Math.max(...radii),bells[tone].r+gongRadius,.001);
+  }
+});
+
 function nearest(vs: Vector3[], p: Vector3) {
   const closest = vs.reduce((a,b) => a.distanceToSquared(p)<b.distanceToSquared(p) ? a : b);
   near(closest.distanceTo(p),0,1e-5);

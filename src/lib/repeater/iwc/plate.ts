@@ -1,8 +1,9 @@
 import * as T from 'three';
-import { add, batch, piece } from '../workshop';
+import { add, batch, piece, ring } from '../workshop';
 import { TAU, type XY } from '../train';
 import type { Part } from '../parts';
 import { axes, radial } from './works';
+import { finishSurface, machinedMetal, type Tint } from './metal';
 
 export const unit = 1 / 52;
 export const xy = ([x,y]: XY): XY => [(x-axes.gongs[0])*unit, (axes.gongs[1]-y)*unit];
@@ -44,10 +45,10 @@ export function strip(path: Outline, width: number) {
 }
 
 // A part is drawn in assembled coordinates, but all its vertices are local
-// to its own arbor. Upper and lower bevels carry the dark engraved rim.
-export function workshop() {
+// to its own arbor so the direction of the grain travels with the part.
+export function workshop(envMap?: T.Texture) {
   const root = new T.Group();
-  const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: .78 });
+  const metal = machinedMetal(envMap);
   const parts: T.Group[] = [];
   const updates: (() => void)[] = [];
 
@@ -58,9 +59,8 @@ export function workshop() {
     parts.push(g);
     if (rotation) updates.push(() => { g.rotation.z = -rotation(); });
     if (position) updates.push(() => { g.position.set(...xy(position()),g.position.z); });
-    function local(path: Outline) {
-      return points(path).map(([x,y]) => new T.Vector2(x-pivot[0],pivot[1]-y));
-    }
+    const toLocal = ([x,y]: XY) => new T.Vector2(x-pivot[0],pivot[1]-y);
+    const local = (path: Outline) => points(path).map(toLocal);
     // Thin ink on cut-outs and on the non-bevelled functional edges.
     // Keep the edge flat so it cannot alter tooth clearance or the cam stop.
     function line(path: T.Vector2[], z: number, width: number) {
@@ -75,11 +75,12 @@ export function workshop() {
       const geo = new T.BufferGeometry();
       geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
       geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(n*12),2));
-      geo.setAttribute('color',new T.BufferAttribute(new Float32Array(n*18).fill(.027),3));
+      finishSurface(geo,85,'dark');
       geo.computeVertexNormals();
       add(g,geo,metal);
     }
-    function plate(path: Outline, grey = 224, z = 0, depth = 5, holes: Outline[] = [], bevel = .92) {
+    function plate(path: Outline, grey = 224, z = 0, depth = 5, holes: Outline[] = [], bevel = .92,
+                   tint: Tint = 'steel', centre?: XY) {
       const contour = local(path);
       const s = new T.Shape(contour);
       const faceZ = z + depth/2 + .035;
@@ -93,37 +94,46 @@ export function workshop() {
       const geo = new T.ExtrudeGeometry(s, {
         depth: depth-2*b, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 1,
       });
-      const pos = geo.getAttribute('position'), normals = geo.getAttribute('normal');
-      geo.computeBoundingBox();
-      const bounds = geo.boundingBox!;
-      const center = bounds.getCenter(new T.Vector3());
-      const size = bounds.getSize(new T.Vector3());
-      const colors = new Float32Array(pos.count*3);
-      for (let i=0; i<pos.count; i++) {
-        const x = (pos.getX(i)-center.x)/size.x, y = (pos.getY(i)-center.y)/size.y;
-        const face = Math.abs(normals.getZ(i));
-        const light = .915 + .13*y - .075*x + .124*Math.cos(5*x+3*y);
-        const shade = face > .99 ? grey*light : face < .01 ? grey*.66 : 46;
-        colors.fill((Math.min(255,shade)/255)**2.2, 3*i, 3*i+3);
-      }
-      geo.setAttribute('color', new T.BufferAttribute(colors,3));
+      finishSurface(geo,grey,tint,centre && toLocal(centre));
       geo.translate(0,0,b-depth/2).scale(unit,unit,unit);
       return add(g,geo,metal,0,0,z*unit);
     }
-    function disc(at: XY, radius: number, grey: number, z: number, depth = 3) {
-      return plate(circle(at,radius),grey,z,depth);
+    function disc(at: XY, radius: number, grey: number, z: number, depth = 3, tint: Tint = 'steel') {
+      return plate(circle(at,radius),grey,z,depth,[],.92,tint,at);
+    }
+    function lip(at: XY, radius: number, width: number, z: number, tint: Tint) {
+      const { x,y } = toLocal(at);
+      const rim = ring(g,metal,radius*unit,width*unit,z*unit,unit,x*unit,y*unit,.34*unit);
+      finishSurface(rim.geometry,253,tint,new T.Vector2());
+    }
+    // The hammer touches the inside tangent of the round gong. Its width
+    // in the drawing and the plane of impact stay fixed when rounding it.
+    function gong(path: XY[], radius: number, grey: number) {
+      const centres = local(path).map(p => new T.Vector3(p.x,p.y,0));
+      const curve = new T.CatmullRomCurve3(centres);
+      const wire = new T.TubeGeometry(curve,path.length-1,radius,20,false);
+      const origin = toLocal(axes.gongs);
+      finishSurface(wire,grey,'steel',origin);
+      add(g,wire.scale(unit,unit,unit*7.5/radius),metal);
+      for (const p of [centres[0],centres[centres.length-1]]) {
+        const cap = new T.SphereGeometry(radius,20,12).translate(p.x,p.y,0);
+        finishSurface(cap,grey,'steel',origin);
+        add(g,cap.scale(unit,unit,unit*7.5/radius),metal);
+      }
     }
     function screw(at: XY, radius = 14, angle = -.4, z = 5) {
-      disc(at,radius+1,95,z,4);
-      disc(at,radius,247,z+2);
+      disc(at,radius+1,135,z,4);
+      lip(at,radius+2,1.4,z+2,'steel');
+      disc(at,radius,235,z+2,3,'blued');
       const slit = strip([radial(at,radius-.7,angle),radial(at,.7-radius,angle)],radius*.19);
-      plate(slit,99,z+3.8,1.3);
+      plate(slit,70,z+3.8,1.3,[],.3,'dark');
     }
     function bearing(at: XY, radius = 15, z = 5) {
-      disc(at,radius,205,z);
+      disc(at,radius,222,z,3,'brass');
       disc(at,radius*.79,91,z+1.8);
-      disc(at,radius*.53,132,z+3.6);
-      disc(at,radius*.31,43,z+5.4);
+      disc(at,radius*.53,217,z+3.6,3,'jewel');
+      disc(at,radius*.24,77,z+5.4);
+      lip(at,radius*.30,1.4,z+6.8,'steel');
     }
     function post(top: number, r: number, at = pivot) {
       const h = (top-height)*unit;
@@ -138,9 +148,9 @@ export function workshop() {
     }
     function star(at: XY, n: number, r: number, tip: number, phase: number, grey: number, z = 0) {
       const shape = Array.from({ length: 2*n }, (_,i) => radial(at, i%2 ? r : tip, phase+i*Math.PI/n));
-      plate(shape,grey,z);
+      plate(shape,grey,z,5,[],.92,'brass',at);
     }
-    return { plate, disc, screw, bearing, post, star };
+    return { plate, disc, screw, bearing, post, star, lip, gong };
   }
 
   function finish(spacing: () => number) {

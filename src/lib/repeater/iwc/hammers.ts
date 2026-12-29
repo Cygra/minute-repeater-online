@@ -4,6 +4,7 @@ import { TAU, type XY } from '../train';
 import { arc, strip, type Layer } from './plate';
 import { axes, turn } from './works';
 
+export const gongRadius = 9.5;
 export const bells = {
   low: { r: 507, start: -.581, end: TAU-.75, shoe: [818,130] as XY },
   high: { r: 465, start: -.842, end: TAU-1.311, shoe: [1072,439] as XY },
@@ -18,7 +19,7 @@ function impact(tone: Tone) {
   for (let i=0; i<40; i++) {
     const mid = (a+b)/2;
     const [u,v] = turn(shoe,axes[tone],mid);
-    if (Math.hypot(u-x,v-y) < r-9.5) a = mid;
+    if (Math.hypot(u-x,v-y) < r-gongRadius) a = mid;
     else b = mid;
   }
   return (a+b)/2;
@@ -33,13 +34,11 @@ export function buildHammers(layer: Layer, clock: Movement) {
   for (const tone of ['low','high'] as const) {
     const { r,start,end } = bells[tone];
     const line = arc(axes.gongs,r,start,end,270);
-    const gong = layer(tone,12,line[0],() => {
+    const wire = layer(tone,12,line[0],() => {
       const t = hammers[tone].sinceHit;
       return .004*Math.sin(t*141)*Math.exp(-12*t);
     });
-    gong.plate(strip(line,17.2),tone === 'low' ? 58 : 70,0,15);
-    gong.plate(strip(arc(axes.gongs,r+1,start,end,270),1.4),159,7.6,.6,[],0);
-    gong.disc(line[line.length-1],8.6,58,0,15);
+    wire.gong(line,gongRadius,tone === 'low' ? 139 : 159);
   }
   const mount = layer('case',23);
   mount.plate('M939 152 Q1046 214 1109 335 L1101 339 Q1066 347 1114 371 L1117 386 Q1083 392 1064 370 C1038 337 974 356 985 411 Q975 389 957 390 Q939 388 925 403 Q909 416 881 402 L846 384 Q831 361 858 367 L897 388 Q911 395 928 379 L956 346 Q971 331 993 334 Q1022 335 1046 300 Q1056 280 1024 245 Q982 200 933 162',241);

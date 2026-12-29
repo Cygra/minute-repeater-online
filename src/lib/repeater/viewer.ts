@@ -27,8 +27,8 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   renderer.shadowMap.type = iwc ? T.VSMShadowMap : T.PCFShadowMap;
   const scene = new T.Scene();
   const camera = iwc ? new T.OrthographicCamera(-12,12,12,-12,.5,180) : new T.PerspectiveCamera(31, 1, .5, 180);
-  const env = iwc ? null : studio();
-  scene.environment = env;
+  const env = studio();
+  if (!iwc) scene.environment = env;
   scene.environmentIntensity = .59;
   const key = new T.DirectionalLight(0xfff1db, 1.75);
   key.position.set(-18, 12, 17);
@@ -54,7 +54,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     paper.position.z = -1.23;
     scene.add(key,fill,new T.AmbientLight(0xffffff,1.38),paper);
   } else scene.add(key, fill, new T.HemisphereLight(0xfff7e5, 0xd4e0ff, .63));
-  const model = iwc ? buildModule(clock) : buildWatch(clock);
+  const model = iwc ? buildModule(clock,env) : buildWatch(clock);
   const { root, parts } = model;
   scene.add(root);
 
@@ -360,8 +360,13 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     materials.forEach(mat => { mat.map?.dispose(); mat.dispose(); });
     paper?.geometry.dispose();
     paper?.material.dispose();
-    env?.dispose();
+    env.dispose();
     key.shadow.dispose();
+    // The next renderer reuses this canvas. Its 3D placeholder textures
+    // require the default unpack state after the studio map was uploaded.
+    const gl = renderer.getContext();
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
     renderer.dispose();
   }
   draw(.05);

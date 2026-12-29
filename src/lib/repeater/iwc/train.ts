@@ -37,7 +37,12 @@ export function buildTrain(layer: Layer, clock: Movement) {
   const stage = (w: Wheel, z: number, grey: number, spokes = 0, drive = run) => {
     const part = layer(w === first[0] ? 'spring' : 'governor',z,w.at,() => w.phase + w.ratio*drive());
     const holes = spokes ? spokeWindows(w.at,w.radius,spokes,-.55) : [];
-    part.plate(gear(w),grey,0,5,holes,0);
+    const tint = w === last[0] || w === third[0] ? 'copper' : spokes ? 'brass' : 'steel';
+    part.plate(gear(w),grey,0,5,holes,0,tint,w.at);
+    if (spokes) {
+      part.lip(w.at,w.radius*.90,2.25,2.8,'brass');
+      part.lip(w.at,w.radius*.33,1.9,2.8,'brass');
+    }
     return part;
   };
   const drum = stage(first[0],-36,194,6,wind);
@@ -82,9 +87,10 @@ export function buildTrain(layer: Layer, clock: Movement) {
   }
 
   const wheelX = layer('minuteRack',15,axes.minute,() => -rep.travel.minute);
-  wheelX.plate(gear(clutch[0]),218,0,5,spokeWindows(axes.minute,clutch[0].radius,5,.2),0);
+  wheelX.plate(gear(clutch[0]),218,0,5,spokeWindows(axes.minute,clutch[0].radius,5,.2),0,'copper',axes.minute);
+  wheelX.lip(axes.minute,clutch[0].radius*.90,2.25,2.8,'brass');
   const pinionZ = layer('spring',15,axes.barrel,() => clutch[1].phase - rep.travel.minute*clutch[1].ratio);
-  pinionZ.plate(gear(clutch[1]),231,0,5,[circle(axes.barrel,31)],0);
+  pinionZ.plate(gear(clutch[1]),231,0,5,[circle(axes.barrel,31)],0,'brass',axes.barrel);
   const driver = layer('spring',21,axes.barrel,() => rep.wind);
   driver.plate([...arc(axes.barrel,27,.15,TAU-.4),[688,451],[691,461]],174);
   driver.disc([696,454],6,242,5);

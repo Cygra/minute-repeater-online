@@ -4,6 +4,8 @@
 
 [![03:34 的报时模块正视图，取自本分支的 WebGL 画布](iwc-module.png)](iwc-module.png)
 
+拖动机芯，可以看到钢制夹板上的直纹、轮面上的同心圆纹和音簧弧面上的反光。六臂轮下方的传动轮和右侧两枚大轮采用红铜色，时、刻星轮采用黄铜色，便于分辨传动路径。这些[材质和配色](../src/lib/repeater/iwc/metal.ts)属于演示设计，实表用料以厂方资料为准。
+
 ## 银白色小三针表盘
 
 造型参考 [2011–12 年图册印刷页 92–93 的葡萄牙三问 IW544906](https://www.gregsteer.net/IWC/Catalogue/PDF/IWC_Catalogue_2011-12_EN.pdf#page=47)。[表盘模型](../src/lib/repeater/iwc/dial.ts)用独立几何体表现轨道式分钟圈、双面起脊的叶形指针和六点位下沉小秒盘。[数字轮廓](../src/lib/repeater/iwc/numerals.ts)按照片重画，小时数字做成立体贴字，小秒盘用平面刻度。表盘省略品牌标记和产地字样，比例与金属反光按照片估算。
