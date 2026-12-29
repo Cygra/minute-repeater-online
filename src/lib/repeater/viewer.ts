@@ -1,7 +1,9 @@
 import * as T from 'three';
 import { buildWatch } from './model';
 import { studio, type Finish } from './workshop';
-import { related, type Part } from './parts';
+import { readerChannel, related, type Part } from './parts';
+import { contact, probeTip, racks } from './snails';
+import { layers, rimHeight } from './readers';
 import { clamp, SLIDE_LENGTH } from './train';
 import type { Movement } from './mechanism';
 
@@ -228,6 +230,32 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
       }
     }
   }
+  const overlay = canvas.parentElement!.querySelector<SVGSVGElement>('.probe-overlay')!;
+  const marker = overlay.querySelector('circle')!;
+  const path = overlay.querySelector('path')!;
+  function showProbe() {
+    const id = readerChannel(clock.selected);
+    overlay.style.display = id ? 'block' : 'none';
+    if (!id) return;
+    const rack = racks[id], r = clock.repeater;
+    const from = r.travel[id], to = r.rotations ? r.stops[id] : contact(rack, clock.cams[id]);
+    const point = (travel: number) => {
+      const [x, y] = probeTip(rack, travel);
+      return project(x + rack.pivot[0], y + rack.pivot[1], layers[id] * clock.layerSpacing + rimHeight);
+    };
+    const current = point(from);
+    marker.setAttribute('cx', String(current.x));
+    marker.setAttribute('cy', String(current.y));
+    overlay.classList.toggle('seated', r.touching(id));
+    let d = '';
+    if (from < to) {
+      for (let i = 0; i <= 16; i++) {
+        const p = point(from + (to - from) * i / 16);
+        d += (i === 0 ? 'M' : 'L') + p.x + ' ' + p.y;
+      }
+    }
+    path.setAttribute('d', d);
+  }
   const slideLabel = canvas.parentElement!.querySelector<HTMLElement>('.slide-label')!;
   const crownLabel = canvas.parentElement!.querySelector<HTMLElement>('.crown-label')!;
   function draw(dt: number) {
@@ -246,6 +274,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     camera.position.z = fit * (1 + .34 * clock.explosion) / (2 * Math.tan(camera.fov * Math.PI / 360) * zoom.current);
     camera.updateMatrixWorld();
     renderer.render(scene, camera);
+    showProbe();
     const labels = !clock.selected && clock.explosion < .01 && zoom.target < 1.16 && zoom.target > .85 &&
       root.quaternion.w > .95 && width > 610 && !clock.repeater.busy;
     for (const [el, x, y] of [[slideLabel, -10.61, 1.58], [crownLabel, 11.35, 0]] as const) {

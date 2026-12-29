@@ -1,10 +1,13 @@
 import * as T from 'three';
 import { add, bar, box, disc, extrude, jewel, polar, ring, screw, sector, type Palette, type Piece } from './workshop';
 import { angle, going, motion, SLIDE_LENGTH, TAU, type XY } from './train';
+import { layers } from './readers';
 import type { Assemble } from './model';
 import type { Movement } from './mechanism';
 
 function chapterRing(g: Piece, radius: number, width: number, z: number, small = false) {
+  // Geometry checks can build the complete movement without a canvas.
+  if (typeof document === 'undefined') return;
   const canvas = document.createElement('canvas');
   const n = canvas.width = canvas.height = small ? 512 : 2048;
   const c = canvas.getContext('2d')!;
@@ -148,7 +151,7 @@ export function buildCase(part: Assemble, clock: Movement, m: Palette) {
   disc(needle, m.blue, .09, .087, .038);
 
   for (const hour of [true,false]) {
-    const hand = part('dial', hour ? 2.147 : 2.334, [0,0], g => {
+    const hand = part('dial', hour ? 2.147 : layers.minuteHand, [0,0], g => {
       g.rotation.z = hour ? angle(motion.hours, clock.driver) - motion.hours.phase : clock.driver;
     });
     const w = hour ? .34 : .24, l = hour ? 5.584 : 7.945;

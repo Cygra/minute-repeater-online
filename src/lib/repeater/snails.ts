@@ -1,3 +1,4 @@
+import { indexAngle, starCenter } from './indexing';
 import { angle, motion, mod, TAU, type XY } from './train';
 
 export type Channel = 'hour' | 'quarter' | 'minute';
@@ -43,7 +44,7 @@ function cutSnail(spec: RackDesign) {
       const r = last + (radius - last) * j / divisions;
       outline.push(point(r, start + skew(r)));
     }
-    const resolution = Math.ceil(step * 40);
+    const resolution = Math.ceil(step * 108);
     for (let j = 0; j < resolution; ++j)
       outline.push(point(radius, start + skew(radius) + j * step / resolution));
   });
@@ -61,7 +62,7 @@ function cutSnail(spec: RackDesign) {
 
 export const racks = {
   hour: cutSnail({
-    id: 'hour', center: [3.05, 3.27], pivot: [2.67, -.57], sign: -1,
+    id: 'hour', center: starCenter, pivot: [2.67, -.57], sign: -1,
     outer: .435, pitch: .024, clearance: .062, teeth: 12,
     cuts: [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
     pallets: [{ tone: 'low', point: [3.62, -4.83], offset: .5 }],
@@ -89,9 +90,14 @@ export const positions = (): Positions => ({ hour: 0, quarter: 0, minute: 0 });
 
 export function snails(driver: number): Positions {
   const cannon = angle(motion.cannon, driver);
-  // Once per turn, the finger advances a twelve-ray star by one detent.
-  const detent = Math.floor(-cannon / TAU + 1e-12);
-  return { hour: detent * TAU / 12, quarter: cannon, minute: cannon };
+  return { hour: indexAngle(cannon), quarter: cannon, minute: cannon };
+}
+
+// Local coordinates relative to the rack pivot. At zero travel this is the
+// vertex of the knife edge. It follows a circle, not a radial straight line.
+export function probeTip(rack: Rack, travel: number): XY {
+  const a = rack.bearing + rack.sign * (rack.rest - travel);
+  return [-rack.length * Math.cos(a), -rack.length * Math.sin(a)];
 }
 
 export function contact(rack: Rack, rotation: number) {

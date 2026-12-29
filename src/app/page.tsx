@@ -3,17 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AudioLines, BookOpen, Box, ChevronDown, Clock3, Eye, Focus, Github, GraduationCap,
-  Layers3, Minus, Mouse, Pause, Pencil, Play, Plus, RotateCcw, Rotate3D,
+  Layers3, Minus, Mouse, Pause, Pencil, Play, Plus, RotateCcw, Rotate3D, ScanSearch,
   Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { Gongs } from '@/lib/repeater/audio';
 import { digital, Movement, type Phase } from '@/lib/repeater/mechanism';
 import { channels, graduation, readContacts } from '@/lib/repeater/snails';
-import { parts, related, type Part } from '@/lib/repeater/parts';
+import { parts, readerChannel, related, type Part } from '@/lib/repeater/parts';
 import type { mount, View } from '@/lib/repeater/viewer';
 
 const phaseLabels: Record<Phase, string> = {
-  idle: '启动报时', wind: '滑杆上弦', return: '滑杆复位', drop: '探针读时', hour: '报时', quarter: '报刻', minute: '报分', lock: '归位',
+  idle: '启动报时', wind: '滑杆上弦', return: '滑杆复位', drop: '探针下落', read: '探针读时', hour: '报时', quarter: '报刻', minute: '报分', lock: '归位',
 };
 const channelNames = { hour: '时', quarter: '刻', minute: '分' };
 const tones = { hour: '低音', quarter: '双音', minute: '高音' };
@@ -23,6 +23,7 @@ function snapshot(clock: Movement) {
   const stops = r.rotations ? r.stops : readContacts(clock.cams);
   return {
     digits: digital(clock.seconds),
+    touching: channels.map(id => r.touching(id)),
     readings: channels.map(id => graduation(id, stops[id])),
     progress: channels.map(id => r.hits[id] / (id === 'quarter' ? 2 : 1)),
     phase: r.phase, wind: Math.round(r.slide * 100), paused: clock.paused, manual: clock.manual,
@@ -40,7 +41,17 @@ function Switch({ active, onToggle, label }: { active: boolean; onToggle: () => 
   return <button type="button" role="switch" aria-label={label} aria-checked={active} onClick={onToggle} className="toggle"><i/></button>;
 }
 
-function Inspector({ selected, select }: { selected: Part | null; select: (id: Part | null) => void }) {
+function Inspector({ selected, select, inspect, status }: {
+  selected: Part | null;
+  select: (id: Part | null) => void;
+  inspect: () => void;
+  status?: ReturnType<typeof snapshot>;
+}) {
+  const id = readerChannel(selected);
+  const ready = status?.phase === 'idle';
+  const seated = id && status?.touching[channels.indexOf(id)];
+  const tipState = seated ? '已接触' : status?.phase === 'drop' ? '下落中'
+    : status?.phase === id ? '回程中' : '已抬起';
   return <div className="inspector">
     <div className="picker">
       <select aria-label="选择零件" value={selected ?? ''} onChange={e => select(e.target.value as Part || null)}>
@@ -48,6 +59,11 @@ function Inspector({ selected, select }: { selected: Part | null; select: (id: P
         {(Object.keys(parts) as Part[]).map(id => <option key={id} value={id}>{parts[id][0]}</option>)}
       </select>
       <ChevronDown size={16}/>
+    </div>
+    <div className="probe-info">
+      <span className={seated ? 'seated' : ''}>{id ? channelNames[id] + '探针' + tipState : '时、刻、分探针'}</span>
+      {ready ? <button onClick={inspect}><ScanSearch size={15}/>定格读时</button>
+        : <span>{status?.paused ? '已暂停' : status && phaseLabels[status.phase]}</span>}
     </div>
     {selected && <>
       <p>{parts[selected][2]}</p>
@@ -138,10 +154,10 @@ export default function Home() {
   const busy = phase !== 'idle';
   const channelIndex = channels.findIndex(id => id === phase);
   const canPause = busy && phase !== 'wind' && phase !== 'return';
-  const start = () => {
+  const start = (pauseOnRead = false) => {
     audio.current?.unlock();
     setEditing(false);
-    clock.repeater.start();
+    clock.repeater.start(pauseOnRead);
     setStatus(snapshot(clock));
   };
   function stop() {
@@ -179,6 +195,10 @@ export default function Home() {
         <div className="viewport">
           <div className="reticle" aria-hidden><div/></div>
           <canvas ref={canvas} aria-label="拖动旋转机芯，滚轮缩放，向下拨左侧滑杆，转动右侧表冠调时"/>
+          <svg className="probe-overlay" width="100%" height="100%" aria-hidden="true">
+            <path/>
+            <circle r="9"/>
+          </svg>
           <div className="callout slide-label" hidden><i/><b>报时滑杆</b></div>
           <div className="callout crown-label" hidden><i/><b>调时表冠</b></div>
           {!ready && <div className="loading">{error ? <>
@@ -234,7 +254,7 @@ export default function Home() {
           </div>)}
         </div>
         <div className="playback">
-          {!busy ? <button className="play" onClick={start}><AudioLines size={21}/>启动报时</button> : <>
+          {!busy ? <button className="play" onClick={() => start()}><AudioLines size={21}/>启动报时</button> : <>
             <button className="play" disabled={!canPause} aria-label={canPause ? (status?.paused ? '继续报时' : '暂停报时') : undefined}
               onClick={() => { clock.paused = !clock.paused; setStatus(snapshot(clock)); }}>
               {status?.paused ? <Play size={17}/> : canPause ? <Pause size={17}/> : <AudioLines size={20}/>}
@@ -259,7 +279,10 @@ export default function Home() {
             <Switch label="零件教学" active={teaching} onToggle={() => {
               clock.teaching = !teaching; setTeaching(!teaching); select(null);
             }}/></div>
-          {teaching && <Inspector selected={selected} select={select}/>}
+          {teaching && <Inspector selected={selected} select={select} status={status} inspect={() => {
+            if (!readerChannel(selected)) select('minuteCam');
+            start(true);
+          }}/>}
         </div>
       </aside>
     </div>
@@ -268,7 +291,7 @@ export default function Home() {
         <button className="icon close" aria-label="关闭" onClick={() => guide.current?.close()}><X/></button>
         <h2>操作指南</h2>
         <h3><Rotate3D/>观察机芯</h3>
-        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视表壳和指针，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。</p>
+        <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视表壳和指针，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择蜗形轮后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，白圈标出接触点。</p>
         <h3><Clock3/>调时与报时</h3>
         <p>上下拖动右侧表冠，或点击数字时间精确设置。将左侧滑杆向下拨到底再松开，也可以按「启动报时」。报时期间调时锁定。慢动作会将整套机芯放慢至 1/10。</p>
         <h3><AudioLines/>听懂三问</h3>

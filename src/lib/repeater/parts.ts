@@ -1,3 +1,9 @@
+import { channels } from './snails';
+
+export function readerChannel(key: string | null) {
+  return channels.find(id => key === id + 'Cam' || key === id + 'Rack');
+}
+
 export const parts = {
   case: ['表壳与夹板', '机架', '镂空夹板固定各轮轴，红宝石轴承降低摩擦。沿轴向展开，可看到夹板下方的传动层。'],
   dial: ['刻度圈与指针', '显示', '分针跟随分轮轴，时针由跨轮减速驱动。六点位的小秒针装在四轮轴上。'],
@@ -8,9 +14,11 @@ export const parts = {
   fourth: ['四轮与小秒针', '走时', '四轮每分钟转一周。72 齿大轮把动力传到 12 齿擒纵轮轴，由擒纵机构逐拍释放。'],
   balance: ['摆轮与擒纵机构', '走时', '游丝让摆轮往复旋转，擒纵叉两端交替锁住和释放擒纵轮。模型每秒释放四个半齿。'],
   motion: ['分轮与跨轮', '拨针', '16 齿分轮驱动 48 齿跨轮，跨轮同轴的 12 齿轴齿再驱动 48 齿时轮，两级合计减速十二倍。'],
-  hourCam: ['时蜗形轮', '报时', '拨指使十二角星轮每小时跳进一格。探针落到越深的台阶，时齿条回程时放过的齿就越多。'],
-  quarterCam: ['刻蜗形轮', '报刻', '与分针同转的四级轮廓，每十五分钟换一级。最高阶让两组刻齿都不越过拨爪。'],
-  minuteCam: ['分蜗形轮', '报分', '四臂各有十五级。每过一分钟，探针可以再落下一齿的行程，整刻时回到最高阶。'],
+  cannon: ['分轮轴与套管', '拨针', '内轴带动分针，外侧套管串起拨指、刻蜗形轮和分蜗形轮。探针读时后，套管暂时锁定，指针仍继续走时。'],
+  hourIndex: ['拨指与十二角星轮', '报时', '临近整点，拨指推着星齿转过半个齿距。定位簧越过齿尖，推动星轮和同轴的时蜗形轮完成跳格。'],
+  hourCam: ['时蜗形轮', '报时', '时蜗形轮与十二角星轮共轴，每小时跳进一格。探针落到越深的台阶，时齿条回程时放过的齿就越多。'],
+  quarterCam: ['刻蜗形轮', '报刻', '刻蜗形轮和分蜗形轮共用套管。四级轮廓每十五分钟换一级。最高阶让两组刻齿都不越过拨爪。'],
+  minuteCam: ['分蜗形轮', '报分', '上层的分蜗形轮装在分轮轴的套管上，四臂各有十五级。每过一分钟，探针可以再落下一齿的行程，整刻时回到最高阶。'],
   hourRack: ['时齿条与探针', '报时', '探针沿圆弧贴上时蜗形轮。齿条回收时逐齿提起低音锤，脱齿后锤头落下。'],
   quarterRack: ['刻齿条与探针', '报刻', '同一齿条上有两排错开的齿。回程时先释放高音锤、再释放低音锤，一对声音代表一刻。'],
   minuteRack: ['分齿条与探针', '报分', '报刻结束后离合接通分齿条。十四个拨齿依次经过高音锤拨爪，最后一段无齿行程用来重新上锁。'],
@@ -23,13 +31,14 @@ export const parts = {
 export type Part = keyof typeof parts;
 export const trains: Part[][] = [
   ['case', 'dial'], ['barrel', 'center', 'third', 'fourth', 'balance'],
-  ['crown', 'motion', 'dial', 'hourCam', 'quarterCam', 'minuteCam'],
+  ['crown', 'motion', 'dial', 'cannon'],
+  ['cannon', 'hourIndex', 'hourCam'],
+  ['cannon', 'quarterCam'],
+  ['cannon', 'minuteCam'],
   ['slide', 'spring', 'governor'],
   ['hourCam', 'hourRack', 'low'], ['quarterCam', 'quarterRack', 'high', 'low'],
   ['minuteCam', 'minuteRack', 'high'],
 ];
 export function related(key: Part) {
-  const links = trains.filter(group => group.includes(key));
-  if (key.endsWith('Cam')) links.shift();
-  return new Set(links.flat());
+  return new Set(trains.filter(group => group.includes(key)).flat());
 }

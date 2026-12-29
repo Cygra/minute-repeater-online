@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { angle, going, motion, pressure, SLIDE_LENGTH, strike, TAU, toothOutline, winding, type Wheel, type XY } from './train';
-import { channels, racks, type Rack } from './snails';
+import { buildReaders, layers } from './readers';
 import { arc, bar, batch, box, disc, extrude, finishes, jewel, piece, polar, ring, screw, sector, shape, spiral, wire, type Finish, type Piece } from './workshop';
 import type { Movement } from './mechanism';
 import type { Part } from './parts';
@@ -36,8 +36,12 @@ export function buildWatch(clock: Movement) {
       ring(g, mat, .255 * r, r * .092, 0, .12);
     }
     extrude(g, s, mat, 0, .098, .002);
-    disc(g, mat, Math.min(r * .54, .37), 0, .136);
-    disc(g, m.steel, .117, 0, .21);
+    if (w === motion.hours) {
+      ring(g, mat, .37, .208, 0, .136);
+    } else {
+      disc(g, mat, Math.min(r * .54, .37), 0, .136);
+      disc(g, m.steel, .117, 0, .21);
+    }
     return g;
   };
 
@@ -93,9 +97,9 @@ export function buildWatch(clock: Movement) {
   spiral(hair, m.blue, 1.68, 10, 0, .038);
   jewel(hair, m, 0, 0, 0, .247);
 
-  wheel('motion', motion.cannon, -.31, motionDrive, m.steel);
-  wheel('motion', motion.minuteWheel, -.31, motionDrive, m.gold);
-  wheel('crown', motion.setting, -.31, motionDrive, m.steel);
+  wheel('motion', motion.cannon, layers.cannon, motionDrive, m.steel);
+  wheel('motion', motion.minuteWheel, layers.cannon, motionDrive, m.gold);
+  wheel('crown', motion.setting, layers.cannon, motionDrive, m.steel);
   wheel('motion', motion.hourPinion, -.04, motionDrive, m.brass);
   wheel('motion', motion.hours, -.04, motionDrive, m.gold, 6);
 
@@ -153,67 +157,7 @@ export function buildWatch(clock: Movement) {
   const pawl = assemble('spring', .24, [-5.17, -2.67]);
   wire(pawl, m.blue, [[-1.15,-.86],[.21,-.79],[.72,-.51],[.72,.32]], 0,.041);
 
-  const starPosition = racks.hour.center;
-  const star = assemble('hourCam', .15, starPosition, g => { g.rotation.z = clock.cams.hour; });
-  const rays: XY[] = [];
-  for (let i = 0; i < 12; i++) {
-    const a = TAU * i / 12;
-    rays.push(polar(1.43, a - .19), polar(1.88, a), polar(1.43, a + .19));
-  }
-  extrude(star, rays, m.steel, 0, .113);
-  const jumper = assemble('hourCam', .15, [4.49, 5.58], g => {
-    g.rotation.z = -.09 * Math.max(0, Math.cos(clock.cams.minute) * 200 - 199);
-  });
-  bar(jumper, m.steel, [0,0], [-1.02,-.81], .3, 0, .098, .113);
-  wire(jumper, m.steel, [[0,0],[.59,-.6],[1.44,-1.97],[1.49,-2.61]], 0, .061);
-  jewel(jumper, m, 0, 0, .092, .186);
-  disc(jumper, m.ruby, .126, .03, .125, -1.02,-.81);
-  const finger = assemble('hourCam', .15, [0,0], g => { g.rotation.z = clock.cams.minute; });
-  bar(finger, m.gold, [0,0], polar(2.82, .82), .22, 0, .084, .12);
-  disc(finger, m.blue, .084, 0, .138, ...polar(2.82, .82));
-
-  // Sectors and feelers share the pivot and rotate as a single rigid body.
-  function buildRack(g: Piece, rack: Rack, mat: Finish) {
-    const { pivot, center, sign, rest, trips, pitch } = rack;
-    const tip = polar(rack.radiusAt(rest), rack.azimuth(rest));
-    const end: XY = [center[0] - pivot[0] + tip[0], center[1] - pivot[1] + tip[1]];
-    const bend: XY = [end[0] + tip[0] * .32, end[1] + tip[1] * .32];
-    bar(g, mat, [0,0], bend, .34, 0, .099, .196);
-    bar(g, mat, bend, end, .196, 0, .099, .03);
-    disc(g, m.gold, .111, .05, .054, ...bend);
-    for (const { tone } of rack.pallets) {
-      const teeth = trips.filter(t => t.tone === tone);
-      const { radius, angle: first } = teeth[0];
-      const last = teeth[teeth.length - 1].angle;
-      const a = first - sign * pitch * .59, b = last + sign * pitch * .59;
-      const base = radius - .098;
-      sector(g, mat, base, .28, a, b, 0, .11);
-      for (const tooth of teeth) {
-        const a = tooth.angle;
-        extrude(g, [polar(base - .02, a - pitch * .43), polar(radius + .018, a - pitch * .15),
-          polar(radius + .018, a + pitch * .14), polar(base - .02, a + pitch * .42)], mat, 0, .107, .003);
-      }
-      for (const ang of [a + sign * pitch * .24, b - sign * pitch * .24]) {
-        bar(g, mat, [0,0], polar(base - .085, ang), .253, 0, .094, .129);
-      }
-      sector(g, m.champagne, base - .163, .028, a, b, .055, .016);
-    }
-    disc(g, mat, .422, 0, .143);
-    jewel(g, m, 0, 0, .08);
-  }
-  for (const id of channels) {
-    const rack = racks[id], z = { hour: .48, quarter: .82, minute: 1.16 }[id];
-    const cam = assemble(`${id}Cam`, z, rack.center, g => { g.rotation.z = clock.cams[id]; });
-    const camMat = { hour: m.gold, quarter: m.steel, minute: m.gold }[id];
-    extrude(cam, rack.outline, camMat, 0, .16, .006);
-    ring(cam, m.brass, .6, .16, .084, .06);
-    disc(cam, m.blue, .36, .093, .082);
-    if (id === 'hour') jewel(cam, m, 0, 0, .151);
-    const lever = assemble(`${id}Rack`, z, rack.pivot, g => { g.rotation.z = -rack.sign * rep.travel[id]; });
-    buildRack(lever, rack, id === 'quarter' ? m.bridge : m.steel);
-    const spring = assemble(`${id}Rack`, z, rack.pivot);
-    wire(spring, m.blue, arc(.553, .12, 4.7).concat([[-.008,-.64], [.12,-.94]]), .095, .034);
-  }
+  buildReaders(assemble, clock, m);
 
   for (const tone of ['low','high'] as const) {
     const s = tone === 'low' ? 1 : -1;
@@ -247,7 +191,7 @@ export function buildWatch(clock: Movement) {
     g.userData.base = g.position.z;
   }
   function update() {
-    for (const g of parts) g.position.z = g.userData.base * (1 + clock.explosion * 3.9);
+    for (const g of parts) g.position.z = g.userData.base * clock.layerSpacing;
     for (const update of updates) update();
   }
   update();

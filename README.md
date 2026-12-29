@@ -12,12 +12,14 @@
 - At **03:32**, listen for three low strikes, two high–low pairs and two high strikes. At **12:59** the movement makes 32 impacts. Try the change to **01:00**.
 - Enable 0.1× speed to inspect the drop and return strokes. During playback you can pause, resume or stop. The gongs keep their original pitch.
 - Enable the teaching mode and pick a part in the model or the list. Cyan marks the selected assembly, gold marks linked parts.
+- Select a snail or rack and choose **定格读时** to wind the repeater and pause with all three feelers seated. A white circle marks the contact point. Switch between snails while paused, then choose **继续报时** to hear the reading. The feelers lift clear of the snails at rest.
 
 ## Mechanism
 
 [Richard Watkins, *The Repeater*, chapter 3](https://imakewatches.com/assets/pdfs/Repeater.pdf#page=37) informed the traditional four-arm minute snail and independent racks. The separate striking train, interlock and sequential coupling draw on [chapter 5](https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61) and [IWC’s description of its minute repeater](https://www.iwc.com/ww-en/complications/minute-repeater). This model retains the traditional one-hour revolution of the minute snail.
 
 - [Gear train](src/lib/repeater/train.ts) generates involute profiles. Mating gears share a module and mesh at their pitch circles. The 84/14 and 120/12 stages turn the fourth wheel once per minute. The 16/48 and 12/48 stages give the hour hand its 12:1 reduction.
+- [Hour indexing](src/lib/repeater/indexing.ts) uses a round pin on the minute sleeve. Its contact with the star flank advances the hour snail until the jumper crosses the tooth tip. The final snap to the next valley is idealized. In exploded view the shafts extend to show which layers share an axis.
 - [Snails and feelers](src/lib/repeater/snails.ts) share a geometric definition with the rendered parts. The step boundaries follow the arc of each pivoted feeler. Intersecting the tip path with the stepped contour determines the rack stop.
 - [Movement](src/lib/repeater/mechanism.ts) releases the going train four times a second. Full travel of the slide latches the current cam positions. The separate spring drives the governed return stroke. Each tooth passing a pallet releases a hammer. Only a hammer impact starts a sound. The readout previews contact depths and supplies no instructions to the hammers.
 - [Web Audio](src/lib/repeater/audio.ts) layers individual strikes from the existing recordings with damped resonances. A quarter uses two independent impacts. Browsers without AAC decoding use the synthesized modes alone.

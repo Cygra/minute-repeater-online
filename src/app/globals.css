@@ -117,6 +117,14 @@ aside {
 .toggle i { width: 17px; height: 17px; border-radius: 50%; background: #e4e5e6; box-shadow: 0 1px 3px #0005; transition: transform .22s; }
 .toggle[aria-checked=true] { background: var(--gold); }
 .toggle[aria-checked=true] i { transform: translateX(17px); background: #211f1b; }
+.probe-overlay { display: none; position: absolute; inset: 0; pointer-events: none; fill: none; stroke: #fff; stroke-width: 1.6; filter: drop-shadow(0 1px 2px #000); }
+.probe-overlay path { stroke-dasharray: 3 3; }
+.probe-overlay circle { stroke: #f7cc82; }
+.probe-overlay.seated circle { stroke: #fff; stroke-width: 2.4; }
+.probe-info { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; min-height: 30px; color: #c7c8c9; }
+.probe-info .seated { color: #93dfd5; }
+.probe-info button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: var(--gold); border: 1px solid #e4c28a55; border-radius: 7px; }
+.probe-info button:hover { background: #e4c28a14; }
 .inspector { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 19px; font-size: 13px; }
 .picker { position: relative; }
 .picker svg { position: absolute; right: 10px; top: 13px; pointer-events: none; }

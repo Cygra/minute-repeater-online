@@ -1,7 +1,7 @@
 import { channels, positions, racks, readContacts, snails, type Channel, type Positions, type Tone } from './snails';
 import { clamp, going, mod, SLIDE_LENGTH, TAU, winding } from './train';
 
-export type Phase = 'idle' | 'wind' | 'return' | 'drop' | Channel | 'lock';
+export type Phase = 'idle' | 'wind' | 'return' | 'drop' | 'read' | Channel | 'lock';
 export type Impact = { tone: Tone; rack: Channel; time: number };
 const FALL = .038;
 const fullWind = SLIDE_LENGTH / winding.radius;
@@ -45,6 +45,8 @@ export class Repeater {
   phase: Phase = 'idle';
   slide = 0;
   auto = false;
+  paused = false;
+  private pauseOnRead = false;
   elapsed = 0;
   phaseTime = 0;
   wind = 0;
@@ -60,6 +62,9 @@ export class Repeater {
 
   get busy() { return this.phase !== 'idle'; }
   get locked() { return this.busy && this.phase !== 'wind'; }
+  touching(id: Channel) {
+    return this.rotations !== null && this.travel[id] === this.stops[id];
+  }
   get energy() { return (this.wind / fullWind) ** 2; }
 
   private enter(next: Phase) {
@@ -78,10 +83,11 @@ export class Repeater {
     this.wind = this.slide * fullWind;
   }
 
-  start() {
+  start(pauseOnRead = false) {
     if (this.busy) return;
     this.setSlide(0);
     this.auto = true;
+    this.pauseOnRead = pauseOnRead;
   }
 
   release(driver: number) {
@@ -116,7 +122,7 @@ export class Repeater {
     // Bound displacement per substep well below the finest tooth pitch even
     // on a dropped frame. Integrate only while the repeater is active.
     if (this.phase === 'wind' && !this.auto) return;
-    while (seconds > 1e-10 && this.phase !== 'idle') {
+    while (!this.paused && seconds > 1e-10 && this.phase !== 'idle') {
       const dt = Math.min(1 / 360, seconds);
       seconds -= dt;
       this.elapsed += dt;
@@ -140,7 +146,14 @@ export class Repeater {
           const u = clamp(this.phaseTime / .23);
           this.travel[id] = this.stops[id] * u ** 2;
         }
-        if (this.phaseTime >= .26) this.enter('hour');
+        if (this.phaseTime >= .26) {
+          this.enter('read');
+          this.paused = this.pauseOnRead;
+          this.pauseOnRead = false;
+        }
+      } else if (phase === 'read') {
+        // All three feelers remain seated before the first gathering arm engages.
+        if (this.phaseTime >= .15) this.enter('hour');
       } else if (phase === 'lock') {
         this.speed *= Math.exp(-35 * dt);
         this.governorAngle -= this.speed * dt;
@@ -225,13 +238,15 @@ export class Movement {
   private handOffset = 0;
   manual = false;
   slow = false;
-  paused = false;
+  get paused() { return this.repeater.paused; }
+  set paused(value: boolean) { this.repeater.paused = value; }
   crown = 0;
   explosion = 0;
   selected: string | null = null;
   teaching = false;
   transparent = false;
 
+  get layerSpacing() { return 1 + this.explosion * 3.9; }
   get seconds() { return this.going.position + this.handOffset; }
   get driver() { return this.trainAngle - TAU * this.handOffset / 3600; }
   get cams() { return this.repeater.rotations ?? snails(this.driver); }
@@ -262,10 +277,12 @@ export class Movement {
   advance(realDt: number, onHit: (event: Impact) => void) {
     if (this.paused) return;
     const dt = realDt * (this.slow ? .1 : 1);
-    this.going.advance(dt);
-    // Include the current sub-beat when locating an automatic release
-    // within a frame. The visible wheels themselves advance in discrete beats.
-    this.repeater.advance(dt, this.driver - mod(this.running, .25) * TAU / 3600, onHit);
+    // The automatic slide may release or pause partway through a frame.
+    // Locate release in continuous time, but only pay out completed beats.
+    const before = this.repeater.elapsed;
+    const end = this.driver - (mod(this.running, .25) + dt) * TAU / 3600;
+    this.repeater.advance(dt, end, onHit);
+    this.going.advance(this.paused ? this.repeater.elapsed - before : dt);
   }
 }
 
