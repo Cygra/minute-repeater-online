@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { buildModule, probe } from './iwc/model';
-import { iwcWorks } from './iwc/works';
+import { guides, labelBody, onRoute, routeLabels, type Route } from './iwc/guides';
+import { unit, xy } from './iwc/plate';
+import { leverTravel, iwcWorks } from './iwc/works';
 import { buildWatch } from './model';
 import { studio, type Finish } from './workshop';
 import { readerChannel, related, type Part } from './parts';
@@ -51,7 +53,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     fill.color.set(0xffffff);
     fill.intensity = 1.9;
     paper.receiveShadow = true;
-    paper.position.z = -1.23;
+    paper.position.z = -1.60;
     scene.add(key,fill,new T.AmbientLight(0xffffff,1.38),paper);
   } else scene.add(key, fill, new T.HemisphereLight(0xfff7e5, 0xd4e0ff, .63));
   const model = iwc ? buildModule(clock,env) : buildWatch(clock);
@@ -114,6 +116,13 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     zoom.target = next;
   };
 
+  let route: Route = 'overview', labelled = true;
+  const showRoute = (id: Route, labels: boolean) => {
+    route = id;
+    labelled = labels;
+    setView('front');
+    lastFrame = '';
+  };
   const ray = new T.Raycaster();
   const hiddenByGlass = (g: T.Object3D) =>
     (clock.transparent && (g.name === 'case' || g.name === 'dial')) ||
@@ -124,7 +133,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     // Raycaster also intersects invisible meshes. Let a faded dial pass
     // clicks through to the train during a lesson.
     const targets = parts.filter(g => g.visible && !hiddenByGlass(g) &&
-      !(iwc && g.name === 'dial' && (g.children[0] as T.Mesh).material === dim));
+      !(iwc && (g.children[0] as T.Mesh).material === dim));
     return ray.intersectObjects(targets, true)[0]?.object.parent?.name as Part ?? null;
   }
   const pointers = new Map<number, T.Vector2>();
@@ -237,9 +246,12 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   canvas.addEventListener('wheel', wheel, { ...options, passive: false });
 
   const dim = new T.MeshStandardMaterial({ color: 0x414856, roughness: .58, transparent: true, opacity: .132, depthWrite: false });
+  const springCutaway = dim.clone();
+  springCutaway.opacity = .34;
   const accent = new T.MeshStandardMaterial({ color: 0xff9f3e, emissive: 0x9c4203, metalness: .46, roughness: .33 });
   const focus = new T.MeshStandardMaterial({ color: 0x40d6d5, emissive: 0x138a86, metalness: .32, roughness: .32 });
   if (iwc) {
+    dim.opacity = .045;
     accent.color.set(0xe6a145);
     accent.emissive.set(0x542000);
     focus.color.set(0x16bcb9);
@@ -249,6 +261,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   }
   let appearance = "";
   function highlight(id: Part | null) {
+    if (iwc) dim.opacity = !id && !clock.dialVisible && route !== 'overview' ? .021 : .045;
     const channel = readerChannel(id,iwc);
     const linked = id ? related(id,iwc) : null;
     if (iwc && channel && linked) {
@@ -260,11 +273,12 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     for (const part of parts) {
       for (const child of part.children) {
         const mesh = child as T.Mesh;
-        const mat = id === part.name ? focus : hiddenByGlass(part) ? dim :
-          !id ? mesh.userData.original : linked?.has(part.name as Part) ? accent : dim;
-        mesh.castShadow = mat !== dim;
+        const cutaway = !id && !clock.dialVisible && route === 'winding' && part.userData.coil;
+        const mat = cutaway ? springCutaway : id === part.name ? focus : hiddenByGlass(part) ? dim :
+          !id ? (clock.dialVisible || onRoute(part,route) ? mesh.userData.original : dim) : linked?.has(part.name as Part) ? accent : dim;
+        mesh.castShadow = mat !== dim && !cutaway;
         // VSM shadow maps also include receivers in the shadow pass.
-        if (iwc) mesh.receiveShadow = mat !== dim;
+        if (iwc) mesh.receiveShadow = mesh.castShadow;
         mesh.material = mat;
       }
     }
@@ -277,7 +291,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     overlay.style.display = id ? 'block' : 'none';
     if (!id) return;
     const r = clock.repeater;
-    const from = r.travel[id], to = r.rotations ? r.stops[id] : r.works.readContacts(clock.cams)[id];
+    const from = iwc && id === 'hour' ? leverTravel(r) : r.travel[id], to = r.rotations ? r.stops[id] : r.works.readContacts(clock.cams)[id];
     const point = (travel: number) => {
       if (iwc) return project(...probe(id,travel,clock.layerSpacing));
       const rack = racks[id];
@@ -297,11 +311,48 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     }
     path.setAttribute('d', d);
   }
+  const diagram = canvas.parentElement!.querySelector<SVGSVGElement>('.assembly-labels');
+  const canLabel = () => labelled && !clock.selected && !clock.dialVisible && !clock.explosion;
+  function showLabels() {
+    if (!diagram) return;
+    const visible = canLabel() && Math.abs(root.quaternion.w)>.9998 &&
+      zoom.target === 1 && Math.abs(zoom.current-1)<.01 && root.position.length()<.01;
+    diagram.style.display = visible ? 'block' : 'none';
+    if (!visible) return;
+    const nodes = diagram.querySelectorAll('g');
+    const fs = width < 540 ? 11 : 13;
+    const margin = Math.max(7,(width-height)/2-80);
+    routeLabels(route).forEach((label,i) => {
+      const {at,left,row,name} = label;
+      const node = nodes[i];
+      const body = labelBody(parts,label);
+      if (!body || !node) return;
+      const [u,v] = body.userData.pivot;
+      const point = new T.Vector3((at[0]-u)*unit,(v-at[1])*unit,0).applyMatrix4(body.matrixWorld).project(camera);
+      const x = (1+point.x)*width/2, y = (1-point.y)*height/2;
+      const sign = left ? 1 : -1, edge = left ? margin : width-margin;
+      const baseline = row*height;
+      const end = edge + sign*(fs*name.length + 8);
+      const [line,dot,text] = node.children;
+      const tone = label.id;
+      if (tone === 'high' || tone === 'low') {
+        const hammer = clock.repeater.hammers[tone];
+        node.classList.toggle('striking',hammer.pallet > 0 || hammer.sinceHit < .12);
+      }
+      line.setAttribute('d',`M${edge} ${baseline}H${end}L${x} ${y}`);
+      dot.setAttribute('cx',String(x));
+      dot.setAttribute('cy',String(y));
+      text.setAttribute('text-anchor',left ? 'start' : 'end');
+      text.setAttribute('x',String(edge));
+      text.setAttribute('y',String(baseline-6));
+      text.setAttribute('font-size',String(fs));
+    });
+  }
   const slideLabel = canvas.parentElement!.querySelector<HTMLElement>('.slide-label')!;
   const crownLabel = canvas.parentElement!.querySelector<HTMLElement>('.crown-label')!;
   function draw(dt: number) {
     if (!width || !height) return;
-    const key = [clock.selected, clock.transparent, clock.explosion > .1, clock.dialVisible].join('/');
+    const key = [route,labelled,clock.selected, clock.transparent, clock.explosion > .1, clock.dialVisible].join('/');
     // The exposed repeater has no continuously oscillating balance. Between
     // beats, reuse the last frame as soon as the camera has settled.
     if (iwc) {
@@ -322,15 +373,21 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     zoom.current += (zoom.target - zoom.current) * u;
     if (camera instanceof T.OrthographicCamera) {
       const aspect = width/height;
-      const half = Math.max(10.97,(clock.dialVisible ? 12.35 : 10.97)/aspect) *
+      const room = canLabel() ? Math.min(width*.21,148) : 0;
+      const focusRoute = route !== 'overview' && !clock.selected && !clock.explosion && !clock.dialVisible;
+      const [cx,cy,radius] = guides[route].frame;
+      const [x,y] = xy([cx,cy]);
+      const weight = focusRoute ? clamp((Math.abs(root.quaternion.w)-.94)/.06) : 0;
+      const span = 10.97 + weight*(radius*unit-10.97);
+      camera.position.set(x*weight,y*weight,40);
+      const half = Math.max(span,(clock.dialVisible ? 12.35 : span)/aspect*width/(width-room)) *
         (1+(clock.dialVisible ? .36 : .16)*clock.explosion)/zoom.current;
       camera.top = half;
       camera.bottom = -half;
       camera.right = half*aspect;
       camera.left = -camera.right;
-      camera.position.z = 40;
       camera.updateProjectionMatrix();
-      if (paper) paper.visible = !clock.selected && !clock.explosion && root.quaternion.w > .9995;
+      if (paper) paper.visible = !focusRoute && !clock.selected && !clock.explosion && root.quaternion.w > .9995;
     } else {
       const fit = Math.max(22.35, (width < 600 ? 25.8 : 27.5) / camera.aspect);
       camera.position.z = fit * (1 + .34 * clock.explosion) / (2 * Math.tan(camera.fov * Math.PI / 360) * zoom.current);
@@ -338,6 +395,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     camera.updateMatrixWorld();
     renderer.render(scene, camera);
     showProbe();
+    showLabels();
     const labels = !iwc && !clock.selected && clock.explosion < .01 && zoom.target < 1.16 && zoom.target > .85 &&
       root.quaternion.w > .95 && width > 610 && !clock.repeater.busy;
     for (const [el, x, y] of [[slideLabel, -10.61, 1.58], [crownLabel, 11.35, 0]] as const) {
@@ -351,7 +409,7 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
   function dispose() {
     listeners.abort();
     observer.disconnect();
-    const materials = new Set<Finish>([dim, accent, focus]);
+    const materials = new Set<Finish>([dim, springCutaway, accent, focus]);
     root.traverse(object => {
       if (!(object instanceof T.Mesh)) return;
       object.geometry.dispose();
@@ -370,5 +428,5 @@ export function mount(canvas: HTMLCanvasElement, clock: Movement, events: Events
     renderer.dispose();
   }
   draw(.05);
-  return { draw, dispose, setView, scale, expand };
+  return { draw, dispose, setView, scale, expand, showRoute };
 }

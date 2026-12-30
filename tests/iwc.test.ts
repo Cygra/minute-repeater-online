@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, BufferAttribute, Group, Line3, Mesh, Vector3 } from 'three';
-import { bells, gongRadius, hammerAngle } from '../src/lib/repeater/iwc/hammers';
+import { labelBody, onRoute, routeIds, routeLabels } from '../src/lib/repeater/iwc/guides';
+import { bells, gongRadius, hammerAngle, tails, tailRadius } from '../src/lib/repeater/iwc/hammers';
 import { buildModule, pallets, probe } from '../src/lib/repeater/iwc/model';
 import { unit, xy } from '../src/lib/repeater/iwc/plate';
-import { clutch, train } from '../src/lib/repeater/iwc/train';
-import { axes, cams, iwcWorks, lands, tip, turn } from '../src/lib/repeater/iwc/works';
+import { clutch, display, train, winding } from '../src/lib/repeater/iwc/train';
+import { arbor, axes, cams, comb, combinedAngle, gatheringPin, iwcWorks, lands, leverTravel, rollerEngagement, tip, turn } from '../src/lib/repeater/iwc/works';
 import { Movement, Repeater, type Impact } from '../src/lib/repeater/mechanism';
 import { channels, type Tone } from '../src/lib/repeater/snails';
 import { angle, mod, TAU, type XY } from '../src/lib/repeater/train';
@@ -101,7 +102,7 @@ test('the same reading survives 12:59:59, pause, slow motion and reset', () => {
 });
 
 test('IWC gear pairs share pitch and phase, shoes meet the inner gong surface only on impact', () => {
-  for (const [a,b] of [...train,clutch]) {
+  for (const [a,b] of [...train,clutch,winding,display]) {
     const dx = b.at[0]-a.at[0], dy = b.at[1]-a.at[1], line = Math.atan2(dy,dx);
     near(a.module,b.module);
     near(a.radius+b.radius,Math.hypot(dx,dy));
@@ -214,7 +215,7 @@ test('the shared rack and the minute rack place a tooth at each physical pallet 
     r.release(clock.driver);
     clock.advance(.3,fail);
     for (const id of channels) {
-      const z = id==='minute' ? -25 : -17;
+      const z = id==='minute' ? 15 : -17;
       const rack = part(id==='minute' ? 'minuteRack' : 'hourRack',z);
       const vs = vertices(rack);
       const trips = iwcWorks.racks[id].trips.filter(t => t.travel<=r.stops[id]);
@@ -312,4 +313,120 @@ test('the dial follows the live train across the hour while the repeater finishe
   assert.ok(m.repeater.busy);
   m.advance(24,record);
   assert.equal(heard.map(e => e.tone === 'low' ? 'L' : 'H').join(''),sequence(59));
+});
+
+test('each annotated point belongs to a visible body on the chosen route', () => {
+  for (const route of routeIds) {
+    for (const label of routeLabels(route)) {
+      const body = labelBody(module3d.parts,label);
+      assert.ok(body && onRoute(body,route),route+' '+label.name);
+      const [x,y] = body.userData.pivot;
+      const anchor = new Vector3((label.at[0]-x)*unit,(y-label.at[1])*unit,0);
+      assert.ok(new Box3().setFromPoints(vertices(body)).expandByScalar(.05).containsPoint(anchor),label.name);
+    }
+  }
+});
+
+test('winding meshes with z, then the shared rack stops while z continues and X runs at half speed', () => {
+  const r = new Repeater(iwcWorks);
+  for (const m of [59,61,239,256,180]) {
+    const a = arbor(r), g = combinedAngle(r);
+    r.setSlide(0,driver(m));
+    near(arbor(r),a);
+    near(combinedAngle(r),g);
+    for (let i=1; i<=20; i++) {
+      const before = r.governorAngle;
+      r.setSlide(i/20,driver(m));
+      near(leverTravel(r),-arbor(r)*winding[1].ratio);
+      near(r.governorAngle,before);
+      near(r.travel.minute,0);
+    }
+    const wound = arbor(r);
+    near(rollerEngagement(r),0);
+    r.release(driver(m));
+    near(arbor(r),wound);
+    const parked = -.1-.2*Math.floor(m%60/15);
+    let sampleCount = 0;
+    while (r.busy) {
+      r.advance(.01,driver(m),()=>{});
+      if (r.phase === 'minute') {
+        near(rollerEngagement(r),1);
+        near(combinedAngle(r),parked);
+        const driveAngle = arbor(r)+.1*(m%15);
+        near(driveAngle,2*r.travel.minute,.002);
+        sampleCount++;
+      }
+    }
+    assert.ok(sampleCount>20);
+    near(arbor(r),-.1*(m%15));
+    near(combinedAngle(r),parked);
+  }
+});
+
+test('the minute tips face inward from the bow, and the hammer hooks are on different levels', () => {
+  const rack = part('minuteRack',15), vs = vertices(rack);
+  const [x,y] = pallets.minute.high;
+  const radius = Math.hypot(x-axes.minute[0],y-axes.minute[1]);
+  const a = Math.atan2(y-axes.minute[1],x-axes.minute[0]);
+  for (const { travel } of iwcWorks.racks.minute.trips) {
+    const at = a+travel;
+    for (const [angle,r] of [[at,radius],[at-.025,radius+12]]) {
+      nearest(vs,new Vector3(Math.cos(angle)*r*unit,-Math.sin(angle)*r*unit,2.5*unit));
+    }
+  }
+  for (const z of [-11,15]) assert.equal(part('high',z).userData.pivot,axes.highPallet);
+});
+
+// Intersect each rocker with the pin on its hammer, using the rendered
+// side-wall edge, not the function that computes the rocker angle.
+test('the ends of the levers stay tangent to their hammer pins throughout the lift', () => {
+  const r = clock.repeater;
+  r.reset();
+  for (const tone of ['low','high'] as const) {
+    const pivot = tone === 'low' ? axes.lowPallet : axes.highPallet;
+    const arm = module3d.parts.find(p => p.name===tone && p.userData.pivot===pivot &&
+      Math.abs(p.userData.base-35*unit)<1e-6)!;
+    const vs = vertices(arm);
+    const edges: Line3[] = [];
+    for (let i=0; i<vs.length; i+=3) {
+      const tri = vs.slice(i,i+3);
+      const top = tri.filter(p => Math.abs(p.z-3*unit)<1e-6);
+      if (top.length===2 && tri.some(p=>p.z<0)) edges.push(new Line3(top[0],top[1]));
+    }
+    for (const explosion of [0,1]) {
+      clock.explosion = explosion;
+      for (const tension of [.1,.3,.5,.8,1]) {
+        const lift = .18+.82*tension;
+        r.hammers[tone].pallet = tension;
+        r.hammers[tone].lift = lift;
+        update();
+        const pin = turn(tails[tone],axes[tone],hammerAngle(tone,lift));
+        const p = arm.worldToLocal(new Vector3(...xy(pin),(35*clock.layerSpacing+3)*unit));
+        const distance = Math.min(...edges.map(e => e.closestPointToPoint(p,true,new Vector3()).distanceTo(p)));
+        near(distance/unit,tailRadius,.0001);
+      }
+    }
+  }
+  clock.explosion = 0;
+  r.reset();
+});
+
+test('the gathering pin stays in the selected one of four comb gaps until G stops', () => {
+  for (let q=0; q<=3; q++) {
+    const r = new Repeater(iwcWorks);
+    r.setSlide(1,driver(60+q*15));
+    r.release(driver(60+q*15));
+    r.phase = 'quarter';
+    r.travel.hour = 0;
+    for (let i=0; i<=100; i++) {
+      r.travel.quarter = r.stops.quarter-q*comb.step*i/100;
+      const p = turn(gatheringPin,axes.barrel,combinedAngle(r));
+      const [x,y] = turn(p,axes.hand,r.travel.quarter);
+      const radius = Math.hypot(x-axes.hand[0],y-axes.hand[1]);
+      const theta = Math.atan2(y-axes.hand[1],x-axes.hand[0]);
+      const offset = Math.abs(theta-comb.first-q*comb.step);
+      assert.ok(offset+Math.asin(comb.pinRadius/radius)<comb.halfGap);
+      assert.ok(radius-comb.pinRadius>comb.inner && radius+comb.pinRadius<comb.outer);
+    }
+  }
 });

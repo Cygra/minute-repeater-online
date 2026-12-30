@@ -241,3 +241,30 @@ dialog::backdrop { background: #000a; backdrop-filter: blur(5px); }
   .drawing .view-controls button:not(.icon) { padding-inline: 6px; }
   .drawing .view-controls .dial-toggle svg { display: none; }
 }
+
+.assembly-labels { position: absolute; inset: 0; pointer-events: none; display: none; }
+.assembly-labels path { fill: none; stroke: #465369; stroke-width: 1.15; filter: drop-shadow(0 1px 1px #fffd); }
+.assembly-labels circle { stroke: #fff; stroke-width: 1.6; fill: #17535b; }
+.assembly-labels text { pointer-events: bounding-box; cursor: pointer; font-weight: 550; fill: #364052; paint-order: stroke; stroke: white; stroke-width: 4; }
+.assembly-labels .striking circle { fill: #b05108; r: 5.5px; }
+.assembly-labels .striking path { stroke: #b05108; stroke-width: 2; }
+.assembly-labels .striking text { fill: #a14108; }
+.assembly-labels g:hover text, .assembly-labels g:focus-within text { fill: #08766e; }
+.assembly-labels g:hover path, .assembly-labels g:focus-within path { stroke: #08766e; stroke-width: 2; }
+.diagram-controls { width: 100%; flex: none; text-align: center; padding-top: 4px; }
+.routes { display: inline-flex; align-items: center; gap: clamp(0px,1vw,14px); color: #596371; border-bottom: 1px solid #d8dce0; }
+.routes button { padding: 6px clamp(7px,1.15vw,16px); font-size: 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; }
+.routes button[aria-pressed=true]:not(.tag-toggle) { color: #123e48; border-color: currentColor; font-weight: 600; }
+.routes .tag-toggle { padding-inline: 7px; color: #9098a0; }
+.routes .tag-toggle[aria-pressed=true], .routes button:hover { color: #08766e; }
+.diagram-controls p { margin: 8px auto 0; max-width: 45em; padding: 0 12px; font-size: 13px; color: #555f67; line-height: 1.65; }
+.diagram-controls + .view-controls { margin-top: 12px; }
+@media(max-width: 790px) {
+  .drawing .stage:has(.routes) { height: min(calc(100vw + 162px),737px); }
+  .diagram-controls p { font-size: 12px; }
+  .routes button { font-size: 13px; }
+}
+@media(max-width: 365px) {
+  .routes { gap: 1px; }
+  .routes button { padding-inline: 6px; }
+}

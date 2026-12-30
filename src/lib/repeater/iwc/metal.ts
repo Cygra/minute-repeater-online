@@ -4,6 +4,7 @@ import * as T from 'three';
 // springs from bridges. The tint and direction of finishing are independent.
 const tints = {
   steel: 0xc1ccdc,
+  plate: 0x586271,
   copper: 0xff864f,
   brass: 0xffc16b,
   blued: 0x223861,
@@ -22,7 +23,7 @@ export function finishSurface(geo: T.BufferGeometry, grey: number, tint: Tint,
   const albedo = new T.Color(tints[tint]).multiplyScalar((grey / 235) ** 2);
   const origin = centre ?? new T.Vector2();
   for (let i=0; i<pos.count; i++) {
-    grain.setXYZ(i,pos.getX(i)-origin.x,pos.getY(i)-origin.y,centre ? 1 : 0);
+    grain.setXYZ(i,pos.getX(i)-origin.x,pos.getY(i)-origin.y,tint === 'plate' ? 2 : centre ? 1 : 0);
     color.setXYZ(i,albedo.r,albedo.g,albedo.b);
   }
   geo.setAttribute('grain',grain);
@@ -63,6 +64,19 @@ export function machinedMetal(envMap?: T.Texture) {
       float grain = fract(sin(floor(groove*1.52))*4375.23);
       float textureStrength = 1.-smoothstep(.4,2.,fwidth(groove));
       float finish = mix(satin,light,cut.z) * (1.+.55*(grain-.5)*textureStrength);
+      // Overlapping engine-turned spots distinguish the fixed plate from
+      // the straight-grained levers above it, even in a still photograph.
+      if (cut.z > 1.5) {
+        vec2 tile = cut.xy / 26.;
+        float row = floor(tile.y/.62);
+        vec2 d = vec2(fract(tile.x+.5*row)-.5, tile.y-.62*row-.37);
+        if (length(d-vec2(0.,.62))<.6) {
+          d.x = fract(d.x)-.5;
+          d.y -= .62;
+        }
+        float turn = dot(normalize(d+vec2(.0001)),normalize(vec2(-.62,.7)+reflection.xy));
+        finish = .51+.15*turn*turn+.082*cos(length(d)*70.)*textureStrength;
+      }
       // The key light is nearly perpendicular to the paper for short shadows.
       // Limit its specular hotspot on the large, coplanar polished faces.
       vec3 base = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse

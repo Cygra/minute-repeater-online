@@ -1,11 +1,12 @@
 // IWC dial-side module. Coordinates are in the 1408 × 1166 plan, clockwise
 // positive. Only the drawing adapter converts to Three's right-handed frame.
 import { contact, cutSnail, probeTip, type Channel, type Positions, type Tone } from '../snails';
-import { mod, TAU, type XY } from '../train';
+import type { Repeater } from '../mechanism';
+import { clamp, mod, TAU, type XY } from '../train';
 
 export const axes = {
-  minute: [555,501], counter: [457,315], quarter: [562,409], hour: [375,613],
-  wind: [223,523], hand: [658,329], barrel: [675,456], low: [972,309], high: [1080,618],
+  minute: [555,501], counter: [457,315], quarter: [562,409], hour: [419,493],
+  wind: [223,523], hand: [568,266], barrel: [675,456], low: [972,309], high: [1080,618],
   lowPallet: [730,343], highPallet: [803,412], free: [895,367], second: [932,495],
   third: [869,677], fly: [917,782], gongs: [652,591],
 } satisfies Record<string, XY>;
@@ -31,11 +32,11 @@ export function cams(driver: number): Positions {
 }
 
 const hour = cutSnail({
-  id: 'hour', center: axes.hour, pivot: axes.wind, sign: -1, outer: .37, pitch: .015, clearance: .043,
+  id: 'hour', center: axes.hour, pivot: axes.wind, sign: 1, outer: .37, pitch: .015, clearance: .091,
   cuts: [11,0,1,2,3,4,5,6,7,8,9,10], teeth: 12, pallets: [],
 });
 const quarter = cutSnail({
-  id: 'quarter', center: axes.quarter, pivot: axes.hand, sign: 1, outer: .49, pitch: .047, clearance: .055,
+  id: 'quarter', center: axes.quarter, pivot: axes.hand, sign: 1, outer: .43, pitch: .063, clearance: .04,
   cuts: [0,3,2,1, 0,3,2,1, 0,3,2,1], teeth: 3, pallets: [],
 }, true);
 
@@ -123,4 +124,58 @@ export const iwcWorks = {
     const gap = period.quarter / 2;
     return { hour: gap, quarter: gap + unused * period.quarter, minute: clearance / minutePitch * period.minute };
   },
+};
+
+// Fig. 124–128. The arbor's absolute angle is measured from the end of
+// a zero-minute run. A longer run stops it further round, and the NEXT
+// winding stroke takes up that lost motion before it can pick up G.
+const takeUp = speed * period.quarter / 2;
+const origin = hour.clearance * gearing.hour;
+function minuteRun(stops: Positions) {
+  return Math.max(0,stops.minute-clearance)*2;
+}
+export function arbor(r: Repeater) {
+  return r.rotations ? r.wind - minuteRun(r.stops)
+    : r.travel.hour*gearing.hour - (1-r.slide)*minuteRun(r.previousStops);
+}
+
+export function leverTravel(r: Repeater) {
+  return arbor(r)/gearing.hour;
+}
+
+export function combinedAngle(r: Repeater) {
+  if (!r.rotations) {
+    const previous = Math.max(0,r.previousStops.quarter-quarter.clearance)*gearing.quarter;
+    return Math.max(-takeUp-previous,arbor(r)-origin);
+  }
+  const remaining = r.travel.hour-hour.clearance;
+  if (remaining > 0) return remaining*gearing.hour;
+  if (r.phase === 'hour') return remaining/hour.clearance*takeUp;
+  // At the stop the hinged gathering piece rises out of the slot. G
+  // remains parked while the barrel takes up unused quarters and strikes X.
+  return -takeUp - Math.max(0,r.stops.quarter-Math.max(quarter.clearance,r.travel.quarter))*gearing.quarter;
+}
+
+export const quarterLead = takeUp;
+export function interlock(r: Repeater) {
+  if (!r.rotations) return clamp((r.slide-.95)/.05);
+  return r.phase === 'lock' ? 1-clamp(r.phaseTime/.16) : 1;
+}
+
+export function rollerEngagement(r: Repeater) {
+  if (!r.rotations) return 1-clamp(r.slide/.055);
+  if (r.phase === 'minute' || r.phase === 'lock') return 1;
+  // During the final toothless sector the roller meets the synchroniser.
+  return clamp(1-(arbor(r)-clearance*2)/.06);
+}
+
+// Figs. 110–112. Put the gathering pin near the pitch point between G
+// and 22 midway through the three-quarter sweep. Each possible reading
+// presents a different gap in the comb. The pin slides radially in it.
+const between = Math.atan2(axes.hand[1]-axes.barrel[1],axes.hand[0]-axes.barrel[0]);
+const sweep = speed*period.quarter;
+export const gatheringPin = radial(axes.barrel,53.5,between+takeUp+1.5*sweep);
+export const comb = {
+  first: between+Math.PI+quarter.clearance-1.5*quarter.pitch,
+  step: quarter.pitch, inner: 160, outer: 173, halfGap: .023, pinRadius: 3,
 };

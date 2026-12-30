@@ -4,8 +4,8 @@ import { TAU, type XY } from '../train';
 import type { Part } from '../parts';
 import { axes, radial } from './works';
 import { finishSurface, machinedMetal, type Tint } from './metal';
-
-export const unit = 1 / 52;
+import { unit } from './layout';
+export { unit } from './layout';
 export const xy = ([x,y]: XY): XY => [(x-axes.gongs[0])*unit, (axes.gongs[1]-y)*unit];
 
 export function arc(center: XY, r: number, start: number, end: number, count = 36) {
@@ -55,6 +55,7 @@ export function workshop(envMap?: T.Texture) {
   function layer(key: Part, height: number, pivot: XY = axes.gongs, rotation?: () => number, position?: () => XY) {
     const g = piece(key, height*unit, xy(pivot));
     g.userData.base = g.position.z;
+    g.userData.pivot = pivot;
     root.add(g);
     parts.push(g);
     if (rotation) updates.push(() => { g.rotation.z = -rotation(); });
@@ -142,15 +143,65 @@ export function workshop(envMap?: T.Texture) {
       p.userData.shaft = true;
       const axis = disc(at,r,142,0,Math.abs(top-height));
       if (rotation) updates.push(() => { p.rotation.z = -rotation(); });
+      if (position) updates.push(() => { p.position.set(...xy(position()),p.position.z); });
       p.add(axis);
       root.add(p);
       parts.push(p);
+    }
+    // A thin cantilever anchored at the layer pivot. Preserve the root
+    // and displace the end by the actual motion of the tail pin.
+    function leaf(path: Outline, tail: XY, position: () => XY) {
+      plate(strip(path,4),208,0,4,[],.8);
+      let rest: Float32Array | undefined;
+      let dx = NaN, dy = NaN;
+      updates.push(() => {
+        const [x,y] = position();
+        if (x-tail[0] === dx && y-tail[1] === dy) return;
+        dx = x-tail[0];
+        dy = y-tail[1];
+        const mesh = g.children[0] as T.Mesh;
+        const pos = mesh.geometry.getAttribute('position');
+        rest ??= new Float32Array(pos.array);
+        for (let i=0; i<pos.count; i++) {
+          const t = Math.min(1,Math.max(0,-rest[i*3+1]/unit/(tail[1]-pivot[1])));
+          const w = t*t*(3-2*t)*unit;
+          pos.setXY(i,rest[i*3]+dx*w,rest[i*3+1]-dy*w);
+        }
+        pos.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      });
+    }
+    // Distribute the arbor angle along the preloaded spiral. The outer
+    // hook remains fixed to the drum, the inner end follows the square.
+    function coil(inner: number, outer: number, turns: number, drive: () => number) {
+      const steps = turns*48;
+      const line = Array.from({length:steps+1},(_,i) =>
+        radial(pivot,inner+(outer-inner)*i/steps,-i*TAU/48));
+      plate(strip(line,3.8),178,0,5,[],.86);
+      let rest: Float32Array | undefined;
+      let previous = NaN;
+      updates.push(() => {
+        const a = -drive();
+        if (a === previous) return;
+        previous = a;
+        const mesh = g.children[0] as T.Mesh;
+        const pos = mesh.geometry.getAttribute('position');
+        rest ??= new Float32Array(pos.array);
+        for (let i=0; i<pos.count; i++) {
+          const x = rest[i*3], y = rest[i*3+1];
+          const fraction = (outer-Math.hypot(x,y)/unit)/(outer-inner);
+          const t = a*Math.min(1,Math.max(0,fraction));
+          pos.setXY(i,x*Math.cos(t)-y*Math.sin(t),x*Math.sin(t)+y*Math.cos(t));
+        }
+        pos.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      });
     }
     function star(at: XY, n: number, r: number, tip: number, phase: number, grey: number, z = 0) {
       const shape = Array.from({ length: 2*n }, (_,i) => radial(at, i%2 ? r : tip, phase+i*Math.PI/n));
       plate(shape,grey,z,5,[],.92,'brass',at);
     }
-    return { plate, disc, screw, bearing, post, star, lip, gong };
+    return { group:g, plate, disc, screw, bearing, post, star, lip, gong, coil, leaf };
   }
 
   function finish(spacing: () => number) {

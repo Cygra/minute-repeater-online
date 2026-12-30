@@ -73,6 +73,8 @@ export class Repeater {
   rotations: Positions | null = null;
   travel = positions();
   stops = positions();
+  // A loose strike rack stays where the previous run left it.
+  previousStops = positions();
   hits = positions();
   hammers = { low: new Hammer(), high: new Hammer() };
   private limit = 0;
@@ -200,6 +202,7 @@ export class Repeater {
         this.governorAngle -= this.speed * dt;
         if (this.phaseTime >= .21) {
           this.speed = this.wind = 0;
+          this.previousStops = { ...this.stops };
           this.rotations = null;
           this.enter('idle');
         }

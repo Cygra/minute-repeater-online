@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AudioLines, BookOpen, Box, ChevronDown, Clock3, ExternalLink, Eye, Focus, Github, GraduationCap,
-  Layers3, Minus, Mouse, Pause, Pencil, Play, Plus, RotateCcw, Rotate3D, ScanSearch,
+  Layers3, Minus, Mouse, Tags, Pause, Pencil, Play, Plus, RotateCcw, Rotate3D, ScanSearch,
   Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { Gongs } from '@/lib/repeater/audio';
 import { classicWorks, digital, Movement, Repeater, type Phase } from '@/lib/repeater/mechanism';
+import { guides, routeIds, routeLabels, type Route } from '@/lib/repeater/iwc/guides';
 import { iwcWorks } from '@/lib/repeater/iwc/works';
 import { channels } from '@/lib/repeater/snails';
 import { iwcParts, parts as classicParts, readerChannel, related, type Part } from '@/lib/repeater/parts';
@@ -107,7 +108,25 @@ export default function Home() {
   const [slow, setSlow] = useState(false);
   const [explosion, setExplosion] = useState(0);
   const [view, setView] = useState<View | null>('reset');
+  const [route, setRoute] = useState<Route>('overview');
+  const [labels, setLabels] = useState(true);
   const [drag, setDrag] = useState<Part | null>(null);
+
+  function inspectLabel(id: Part) {
+    clock.teaching = true;
+    setTeaching(true);
+    select(id);
+  }
+
+  function showRoute(next: Route) {
+    select(null);
+    setRoute(next);
+    if (explosion) {
+      setExplosion(0);
+      viewer.current?.expand(0);
+    }
+    viewer.current?.showRoute(next,labels);
+  }
 
   function select(id: Part | null) {
     clock.selected = id;
@@ -202,6 +221,8 @@ export default function Home() {
     setReady(false);
     setError(false);
     setStatus(snapshot(clock));
+    setRoute('overview');
+    setLabels(true);
     setIwc(next);
   }
   function toggleDial() {
@@ -236,6 +257,15 @@ export default function Home() {
         <div className="viewport">
           <div className="reticle" aria-hidden><div/></div>
           <canvas ref={canvas} aria-label={iwc ? "IWC 三问机构，拖动旋转，滚轮缩放，向下拨左侧上弦杆" : "拖动旋转机芯，滚轮缩放，向下拨左侧滑杆，转动右侧表冠调时"}/>
+          {iwc && <svg className="assembly-labels" width="100%" height="100%" aria-label="机芯结构标注">
+            {routeLabels(route).map(({name,id}) =>
+              <g key={name}>
+                <path/><circle r="3.5"/>
+                <text role="button" aria-label={'查看' + name} tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inspectLabel(id); } }}
+                  onClick={() => inspectLabel(id)}>{name}</text>
+              </g>)}
+          </svg>}
           <svg className="probe-overlay" width="100%" height="100%" aria-hidden="true">
             <path/>
             <circle r="9"/>
@@ -253,6 +283,19 @@ export default function Home() {
               : '爆炸视图 · ' + explosion + '%'}
           </div>}
         </div>
+        {iwc && !dial && <div className="diagram-controls">
+          <div className="routes" role="group" aria-label="查看传动路径">
+            {routeIds.map(id => <button key={id} disabled={!ready} aria-pressed={route === id && !selected}
+              onClick={() => showRoute(id)}>{guides[id].title}</button>)}
+            <button className="tag-toggle" disabled={!ready} aria-pressed={labels} aria-label={labels ? '隐藏标注' : '显示标注'}
+              title={labels ? '隐藏标注' : '显示标注'} onClick={() => {
+                setLabels(!labels);
+                viewer.current?.showRoute(route,!labels);
+                select(null);
+              }}><Tags size={16}/></button>
+          </div>
+          <p>{selected ? parts[selected][2] : guides[route].caption}</p>
+        </div>}
         <div className="view-controls">
           {(['front', 'back', 'side'] as const).map((id,i) =>
             <button key={id} aria-pressed={id === view || (iwc && view === 'reset' && id === 'front')} onClick={() => viewer.current?.setView(id)}>{['正面','背面','侧面'][i]}</button>)}
@@ -342,13 +385,13 @@ export default function Home() {
         <h2>操作指南</h2>
         <h3><Rotate3D/>观察机芯</h3>
         <p>拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移。点击眼睛图标透视{iwc ? '表盘和固定夹板' : '表壳和指针'}，拉开爆炸视图从侧面观察各层。开启零件教学后，点击零件，青色标出选中件，金色标出相关传动。选择{iwc ? '计数杆或蜗形轮' : '蜗形轮'}后，虚线标出探针行程。点击「定格读时」可在三根探针贴住台阶时暂停，{iwc ? '绿色' : '白色'}圆圈标出接触点。</p>
-        {iwc && <p>点击「显示表盘」装上银白色表盘，再点「隐藏表盘」查看机芯。六点位小盘显示秒数。上下拖动右侧表冠可调时。</p>}
+        {iwc && <p>选择「读时」「上弦」「报时」「报刻」「报分」或「调速」，只看这一路传动。点标注进入零件教学，点「整机」恢复全图。点击「显示表盘」装上银白色表盘，再点「隐藏表盘」查看机芯。六点位小盘显示秒数。上下拖动右侧表冠可调时。</p>}
         <h3><Clock3/>调时与报时</h3>
         <p>{iwc ? '点击数字时间调时。将左侧的上弦杆向下拨到底再松开，' : '上下拖动右侧表冠，或点击数字时间精确设置。将左侧滑杆向下拨到底再松开，'}也可以按「启动报时」。报时期间调时锁定。慢动作会将整套机芯放慢至 1/10。</p>
         <h3><AudioLines/>听懂三问</h3>
         <p>先数低音报时，再数高低双音报刻，最后数高音报分。比如 3:32 会听到三次低音、两组双音和两次高音。面板显示探针能读到的时、刻和余分。</p>
         <h3><Box/>关于模型</h3>
-        {iwc ? <p>参照 <a href={iwcSource} target="_blank" rel="noreferrer">IWC 三问机构图</a> 和 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61" target="_blank" rel="noreferrer">《The Repeater》第五章</a> 重建。六臂轮每 90 分钟逆时针转一圈，时刻共用齿条。报刻区间长度固定，刻数少时会有一段静默。隐藏齿数、轴向厚度和离合运动为推定值，声音沿用本站录音。</p> :
+        {iwc ? <p>参照 <a href={iwcSource} target="_blank" rel="noreferrer">IWC 三问机构图</a>、<a href="https://www.iwc.com/ww-en/journal/the-minute-repeater-turning-time-into-chimes" target="_blank" rel="noreferrer">技术专访</a>和 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=61" target="_blank" rel="noreferrer">《The Repeater》第五章</a> 重建。六臂轮每 90 分钟逆时针转一圈，时刻共用齿条。报刻区间长度固定，刻数少时会有一段静默。分齿条的十四个拨齿朝内。底板开孔、隐藏齿数、间隙和离合运动为演示估算，声音沿用本站录音。</p> :
         <p>以 <a href="https://imakewatches.com/assets/pdfs/Repeater.pdf#page=37" target="_blank" rel="noreferrer">Richard Watkins《The Repeater》</a> 第三章为主，参考第五章的离合与防误报机构。为便于观察，零件尺寸和位置经过调整，弹簧、擒纵和离合采用简化运动模型。</p>}
       </div>
     </dialog>
